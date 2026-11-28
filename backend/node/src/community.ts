@@ -187,6 +187,39 @@ export function attachCommunityRoutes(app: Express, authed: Router, admin: Route
     } catch (error) { next(error); }
   });
 
+  authed.post("/posts/:id/save", async (req, res, next) => {
+    try {
+      const post = await one("SELECT id FROM posts WHERE id = $1 AND status = 'Published'", [req.params.id]);
+      if (!post) throw new ApiError(404, "Not found", "That post was not found.", "not_found");
+      await query("INSERT INTO saved_posts (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [uid(req), req.params.id]);
+      res.sendStatus(204);
+    } catch (error) { next(error); }
+  });
+
+  authed.delete("/posts/:id/save", async (req, res, next) => {
+    try {
+      await query("DELETE FROM saved_posts WHERE user_id = $1 AND post_id = $2", [uid(req), req.params.id]);
+      res.sendStatus(204);
+    } catch (error) { next(error); }
+  });
+
+  authed.post("/members/:id/follow", async (req, res, next) => {
+    try {
+      if (req.params.id === uid(req)) throw new ApiError(400, "Invalid follow", "You cannot follow your own account.", "invalid_follow");
+      const member = await one("SELECT id FROM users WHERE id = $1 AND status = 'Active'", [req.params.id]);
+      if (!member) throw new ApiError(404, "Not found", "That member was not found.", "not_found");
+      await query("INSERT INTO member_follows (follower_id, followee_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [uid(req), req.params.id]);
+      res.sendStatus(204);
+    } catch (error) { next(error); }
+  });
+
+  authed.delete("/members/:id/follow", async (req, res, next) => {
+    try {
+      await query("DELETE FROM member_follows WHERE follower_id = $1 AND followee_id = $2", [uid(req), req.params.id]);
+      res.sendStatus(204);
+    } catch (error) { next(error); }
+  });
+
   authed.get("/blocks", async (req, res, next) => {
     try {
       const rows = await query<{ blocked_user_id: string }>("SELECT blocked_user_id FROM user_blocks WHERE blocker_id = $1", [uid(req)]);

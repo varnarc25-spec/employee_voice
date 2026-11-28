@@ -36,6 +36,36 @@ CREATE TABLE IF NOT EXISTS employee_profiles (
   updated_at timestamptz NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ix_employee_profiles_user_id ON employee_profiles (user_id);
+ALTER TABLE employee_profiles ADD COLUMN IF NOT EXISTS bio varchar(280);
+ALTER TABLE employee_profiles ADD COLUMN IF NOT EXISTS preferred_language varchar(16) NOT NULL DEFAULT 'en';
+ALTER TABLE employee_profiles ADD COLUMN IF NOT EXISTS photo_url text;
+
+CREATE TABLE IF NOT EXISTS profile_privacy (
+  user_id uuid PRIMARY KEY REFERENCES users (id) ON DELETE RESTRICT,
+  profile_visibility varchar(16) NOT NULL DEFAULT 'members',
+  photo_visibility varchar(16) NOT NULL DEFAULT 'members',
+  professional_visibility varchar(16) NOT NULL DEFAULT 'members',
+  location_visibility varchar(16) NOT NULL DEFAULT 'only_me',
+  activity_visibility varchar(16) NOT NULL DEFAULT 'only_me',
+  show_participation boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT profile_privacy_visibility_check CHECK (
+    profile_visibility IN ('public', 'members', 'only_me')
+    AND photo_visibility IN ('public', 'members', 'only_me')
+    AND professional_visibility IN ('public', 'members', 'only_me')
+    AND location_visibility IN ('public', 'members', 'only_me')
+    AND activity_visibility IN ('public', 'members', 'only_me')
+  )
+);
+
+CREATE TABLE IF NOT EXISTS member_follows (
+  follower_id uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  followee_id uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (follower_id, followee_id),
+  CONSTRAINT member_follows_not_self CHECK (follower_id <> followee_id)
+);
+
 
 CREATE TABLE IF NOT EXISTS organizations (
   id uuid PRIMARY KEY,
@@ -100,6 +130,13 @@ CREATE TABLE IF NOT EXISTS posts (
   updated_at timestamptz NOT NULL,
   edited_at timestamptz,
   deleted_at timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS saved_posts (
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  post_id uuid NOT NULL REFERENCES posts (id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, post_id)
 );
 
 CREATE TABLE IF NOT EXISTS comments (
@@ -1742,6 +1779,35 @@ ALTER TABLE civic_governments ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 ALTER TABLE civic_elections ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 ALTER TABLE civic_parties ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 ALTER TABLE civic_manifestos ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS income_tax_snapshots (
+  id uuid PRIMARY KEY,
+  calendar_year integer NOT NULL,
+  month_label varchar(16) NOT NULL,
+  is_history boolean NOT NULL DEFAULT false,
+  source_url text NOT NULL,
+  fetched_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (calendar_year, month_label, is_history)
+);
+
+CREATE TABLE IF NOT EXISTS income_tax_statistic_rows (
+  snapshot_id uuid NOT NULL REFERENCES income_tax_snapshots (id) ON DELETE CASCADE,
+  tab_caption text NOT NULL,
+  table_caption text NOT NULL,
+  row_order integer NOT NULL,
+  header_name text NOT NULL,
+  values jsonb NOT NULL,
+  PRIMARY KEY (snapshot_id, tab_caption, table_caption, row_order)
+);
+
+CREATE TABLE IF NOT EXISTS income_tax_state_filings (
+  snapshot_id uuid NOT NULL REFERENCES income_tax_snapshots (id) ON DELETE CASCADE,
+  source_name text NOT NULL,
+  filing_count bigint NOT NULL,
+  state_lgd_code integer REFERENCES lgd_states (lgd_code),
+  PRIMARY KEY (snapshot_id, source_name)
+);
+CREATE INDEX IF NOT EXISTS ix_income_tax_state_filings_lgd ON income_tax_state_filings (state_lgd_code);
 
 CREATE TABLE IF NOT EXISTS civic_import_jobs (
   id uuid PRIMARY KEY,

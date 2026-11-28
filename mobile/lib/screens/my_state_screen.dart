@@ -73,6 +73,8 @@ class _MyStateScreenState extends State<MyStateScreen> {
     final state = _dashboard?["state"] as Map<String, dynamic>?;
     final counts = _dashboard?["counts"] as Map<String, dynamic>? ?? {};
     final government = _dashboard?["government"] as Map<String, dynamic>?;
+    final portal = _dashboard?["portal"] as Map<String, dynamic>?;
+    final assemblyLead = _dashboard?["assemblyLead"] as Map<String, dynamic>?;
     final election = _dashboard?["latestElection"] as Map<String, dynamic>?;
     final parties = (election?["parties"] as List? ?? []).cast<Map<String, dynamic>>();
     return Scaffold(
@@ -107,12 +109,34 @@ class _MyStateScreenState extends State<MyStateScreen> {
                     Text("State government", style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 8),
                     Card(
-                      child: ListTile(
-                        title: Text(government?["headName"] as String? ?? "No reviewed government record"),
-                        subtitle: Text([
-                          government?["headTitle"],
-                          government?["coalitionName"],
-                        ].whereType<String>().where((part) => part.isNotEmpty).join(" · ")),
+                      child: Column(
+                        children: [
+                          if (government != null)
+                            ListTile(
+                              title: Text(government["headName"] as String? ?? "Government record"),
+                              subtitle: Text([
+                                government["headTitle"],
+                                government["coalitionName"],
+                              ].whereType<String>().where((part) => part.isNotEmpty).join(" · ")),
+                            ),
+                          if (portal != null)
+                            ListTile(
+                              title: Text(portal["title"] as String? ?? "Official portal"),
+                              subtitle: Text(portal["url"] as String? ?? ""),
+                              trailing: const Icon(Icons.open_in_new),
+                              onTap: () {
+                                final url = portal["url"] as String?;
+                                if (url != null) launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                              },
+                            ),
+                          if (assemblyLead != null)
+                            ListTile(
+                              title: Text(assemblyLead["party"] as String? ?? ""),
+                              subtitle: Text("Largest party in the ${assemblyLead["year"]} assembly results · ${assemblyLead["seats"]} seats"),
+                            ),
+                          if (government == null && portal == null && assemblyLead == null)
+                            const ListTile(title: Text("No government record on file")),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -137,10 +161,13 @@ class _MyStateScreenState extends State<MyStateScreen> {
                         _Tile(Icons.card_giftcard_outlined, "Benefits", () => _openScheme()),
                         _Tile(Icons.account_balance_outlined, "Schemes", () => _openScheme()),
                         _Tile(Icons.bar_chart_outlined, "Budget", () => _section("Budget", "No published budget figure is on file.")),
-                        _Tile(Icons.groups_outlined, "Leaders", () => _section("Leaders", government?["headName"] as String? ?? "No reviewed leader is on file.")),
+                        _Tile(Icons.receipt_long_outlined, "Tax filing", () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const IncomeTaxScreen()))),
+                        _Tile(Icons.groups_outlined, "Leaders", () => _section("Leaders", _leaderSummary(government, assemblyLead))),
                         _Tile(Icons.map_outlined, "Districts", () => _section("Districts", "${counts["districts"] ?? 0} districts are on the LGD list.")),
                       ],
                     ),
+                    const SizedBox(height: 16),
+                    _IncomeTaxCard(summary: _dashboard?["incomeTax"] as Map<String, dynamic>?),
                     const SizedBox(height: 16),
                     Text("Latest election results", style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 8),
@@ -170,6 +197,15 @@ class _MyStateScreenState extends State<MyStateScreen> {
               ),
       ),
     );
+  }
+
+  String _leaderSummary(Map<String, dynamic>? government, Map<String, dynamic>? assemblyLead) {
+    final head = government?["headName"] as String?;
+    if (head != null && head.isNotEmpty) return head;
+    if (assemblyLead != null) {
+      return "${assemblyLead["party"]} won the most seats in the ${assemblyLead["year"]} assembly results (${assemblyLead["seats"]}). No reviewed head of government is on file.";
+    }
+    return "No reviewed leader is on file.";
   }
 
   void _openExplore(String section) {
@@ -369,6 +405,122 @@ class _SeatCard extends StatelessWidget {
       ],
     );
   }
+}
+
+class _IncomeTaxCard extends StatelessWidget {
+  const _IncomeTaxCard({required this.summary});
+
+  final Map<String, dynamic>? summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = (summary?["filingCount"] as num?)?.toInt();
+    final period = summary?["period"] as String? ?? "";
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.receipt_long_outlined),
+        title: const Text("Income tax e-filing"),
+        subtitle: Text(count == null ? "No filing count is stored for this state yet." : "${_grouped(count)} returns filed · $period"),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const IncomeTaxScreen())),
+      ),
+    );
+  }
+}
+
+class IncomeTaxScreen extends StatefulWidget {
+  const IncomeTaxScreen({super.key});
+
+  @override
+  State<IncomeTaxScreen> createState() => _IncomeTaxScreenState();
+}
+
+class _IncomeTaxScreenState extends State<IncomeTaxScreen> {
+  bool _loading = true;
+  String? _error;
+  Map<String, dynamic>? _body;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    final app = AppScope.of(context);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final body = await app.client.get("/api/v1/me/income-tax", bearer: app.access);
+      if (mounted) setState(() => _body = body);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final snapshot = _body?["snapshot"] as Map<String, dynamic>?;
+    final filing = _body?["stateFiling"] as Map<String, dynamic>?;
+    final tabs = (_body?["tabs"] as List? ?? []).cast<Map<String, dynamic>>();
+    final count = (filing?["filingCount"] as num?)?.toInt();
+    return Scaffold(
+      appBar: AppBar(title: const Text("Income tax filing")),
+      body: StatusBody(
+        loading: _loading,
+        error: _error,
+        onRetry: _load,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const NoticeBanner("Figures are copied from the public Income Tax e-filing statistics page. This app does not file returns or store taxpayer records."),
+            if (count != null)
+              Card(
+                child: ListTile(
+                  title: Text(_grouped(count)),
+                  subtitle: Text("Returns filed in your state · ${filing?["period"] ?? ""}"),
+                ),
+              ),
+            if (filing?["note"] != null) Text(filing!["note"] as String),
+            for (final tab in tabs) ...[
+              const SizedBox(height: 16),
+              Text(tab["caption"] as String? ?? "", style: Theme.of(context).textTheme.titleMedium),
+              for (final table in (tab["tables"] as List? ?? []).cast<Map<String, dynamic>>()) ...[
+                const SizedBox(height: 8),
+                Text(table["caption"] as String? ?? "", style: Theme.of(context).textTheme.bodySmall),
+                for (final row in (table["rows"] as List? ?? []).cast<Map<String, dynamic>>())
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(row["label"] as String? ?? ""),
+                    subtitle: Text(((row["values"] as List?) ?? []).map((value) => value.toString()).join(" · ")),
+                  ),
+              ],
+            ],
+            if (snapshot?["sourceUrl"] != null)
+              TextButton(
+                onPressed: () => launchUrl(Uri.parse(snapshot!["sourceUrl"] as String), mode: LaunchMode.externalApplication),
+                child: const Text("Open the source data"),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _grouped(int value) {
+  final text = value.toString();
+  final buffer = StringBuffer();
+  for (var index = 0; index < text.length; index += 1) {
+    final remaining = text.length - index;
+    if (index > 0 && remaining % 3 == 0) buffer.write(",");
+    buffer.write(text[index]);
+  }
+  return buffer.toString();
 }
 
 class _Stat extends StatelessWidget {

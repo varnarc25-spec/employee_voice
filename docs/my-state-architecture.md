@@ -29,9 +29,13 @@ Public reads must use `publication_status = 'published'`. Draft and review rows 
 
 ## Member API
 
-`GET /api/v1/me/state-dashboard` reads the signed-in member's `state_lgd_code`. Seat and district counts come from the LGD and constituency tables. Chief minister, coalition, term length, and party seat totals come only from published civic rows. `POST /api/v1/me/home-state` stores the chosen state and clears the district selection. It does not read device location.
+`GET /api/v1/me/state-dashboard` reads the signed-in member's `state_lgd_code`. Seat and district counts come from the LGD and constituency tables. A published `civic_governments` row supplies the head of government and coalition. When that row is absent, the card shows the official portal from `state_government_portals` and the largest party in the latest stored assembly results. It does not invent a chief minister. `POST /api/v1/me/home-state` stores the chosen state and clears the district selection. It does not read device location.
 
 The Flutter My State tab calls that endpoint. Places, food, products, and facts still use `GET /api/v1/me/explore`.
+
+## Income tax e-filing statistics
+
+Public monthly figures from the Income Tax e-filing statistics generator are stored in `income_tax_snapshots`, `income_tax_statistic_rows`, and `income_tax_state_filings`. State names are matched to `lgd_states`. Dadra and Nagar Haveli and Daman and Diu stay as two portal rows and are added together for the combined union territory. `GET /api/v1/me/state-dashboard` includes the member state's filing count. `GET /api/v1/me/income-tax` returns the stored tables. The admin Income tax menu lists the same months at `GET /api/v1/admin/income-tax/snapshots`. Load one month from `backend/node` with `npx tsx src/import-income-tax.ts 2026 Jan`. Load every month in a year range with `npx tsx src/import-income-tax.ts --range 2012 2026`. Months the portal cannot return are skipped.
 
 ## Still later
 

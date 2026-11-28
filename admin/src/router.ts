@@ -24,6 +24,8 @@ import ElectionStatesView from "./views/ElectionStatesView.vue";
 import SchemeLinksView from "./views/SchemeLinksView.vue";
 import PortalLogosView from "./views/PortalLogosView.vue";
 import AccessView from "./views/AccessView.vue";
+import IncomeTaxStatisticsView from "./views/IncomeTaxStatisticsView.vue";
+import IncomeTaxArticlesView from "./views/IncomeTaxArticlesView.vue";
 
 const router = createRouter({
   history: createWebHistory(),
@@ -45,6 +47,8 @@ const router = createRouter({
         { path: "elections/:id/files/:fileId", component: ElectionWorkbookView },
         { path: "elections/:id", component: ElectionReportDetailView },
         { path: "election-states", component: ElectionStatesView },
+        { path: "income-tax/statistics", component: IncomeTaxStatisticsView },
+        { path: "income-tax/articles", component: IncomeTaxArticlesView },
         { path: "verifications", component: VerificationsView },
         { path: "moderation", component: ModerationView },
         { path: "appeals", component: AppealsView },

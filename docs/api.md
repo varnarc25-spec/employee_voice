@@ -24,7 +24,12 @@ Access tokens last 15 minutes. Refresh tokens are 32 random bytes, stored as SHA
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/api/v1/me` | Own email, profile, verification status |
-| PUT | `/api/v1/me/profile` | Display name, optional city, experience band, industry |
+| PUT | `/api/v1/me/profile` | Display name, optional city, bio, preferred language, https photo URL, experience band, industry, location |
+| GET | `/api/v1/me/activity` | Discussion, comment, poll, saved-post, follower, and following counts |
+| GET, PUT | `/api/v1/me/privacy` | Profile field visibility. `only_me` hides a field from other members |
+| GET | `/api/v1/me/civic` | Stored assembly match, linked Lok Sabha result, schemes, published manifestos, promise counts, and recent polls |
+| POST, DELETE | `/api/v1/posts/{id}/save` | Save or unsave a published post |
+| POST, DELETE | `/api/v1/members/{id}/follow` | Follow or unfollow a member |
 | GET | `/api/v1/profiles/{id}` | Public fields only |
 | GET | `/api/v1/me/verification` | Status, method, domain, expiry, disclaimer |
 | POST | `/api/v1/me/verification/work-email` | Sends a confirmation link |

@@ -2,6 +2,8 @@ import "package:flutter/material.dart";
 import "package:go_router/go_router.dart";
 
 import "core/app_state.dart";
+import "core/app_theme.dart";
+import "screens/profile_screen.dart";
 import "screens/account_screens.dart";
 import "screens/auth_screens.dart";
 import "screens/explore_screen.dart";
@@ -30,6 +32,8 @@ class EmployeeVoiceApp extends StatefulWidget {
 }
 
 class _EmployeeVoiceAppState extends State<EmployeeVoiceApp> {
+  final _appearance = AppearanceController();
+
   late final GoRouter _router = GoRouter(
     initialLocation: "/welcome",
     refreshListenable: widget.state,
@@ -84,23 +88,33 @@ class _EmployeeVoiceAppState extends State<EmployeeVoiceApp> {
   void initState() {
     super.initState();
     widget.state.bootstrap();
+    _appearance.load();
+  }
+
+  @override
+  void dispose() {
+    _appearance.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return AppScope(
       state: widget.state,
-      child: MaterialApp.router(
-        title: "Employee Voice India",
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2F6BFF), brightness: Brightness.light).copyWith(surface: Colors.white),
-          scaffoldBackgroundColor: Colors.white,
-          appBarTheme: const AppBarTheme(backgroundColor: Colors.white, surfaceTintColor: Colors.white, elevation: 0),
-          navigationBarTheme: const NavigationBarThemeData(backgroundColor: Colors.white, surfaceTintColor: Colors.white),
-          useMaterial3: true,
-          filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(48, 48))),
+      child: AppearanceScope(
+        controller: _appearance,
+        child: AnimatedBuilder(
+          animation: _appearance,
+          builder: (context, _) {
+            return MaterialApp.router(
+              title: "Employee Voice India",
+              theme: buildAppTheme(Brightness.light),
+              darkTheme: buildAppTheme(Brightness.dark),
+              themeMode: _appearance.mode,
+              routerConfig: _router,
+            );
+          },
         ),
-        routerConfig: _router,
       ),
     );
   }

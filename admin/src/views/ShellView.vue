@@ -40,6 +40,14 @@ const groups = computed<NavGroup[]>(() => {
       ],
     },
     {
+      id: "income-tax",
+      label: "Income tax",
+      items: [
+        { to: "/income-tax/statistics", label: "Statistics", show: true },
+        { to: "/income-tax/articles", label: "Articles", show: true },
+      ],
+    },
+    {
       id: "elections",
       label: "Elections",
       items: [

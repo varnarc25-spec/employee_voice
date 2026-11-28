@@ -676,6 +676,25 @@ export function createApp(): express.Express {
          ORDER BY started_on DESC NULLS LAST LIMIT 1`,
         [code],
       );
+      const portal = await one<{ title: string; portal_url: string }>(
+        "SELECT title, portal_url FROM state_government_portals WHERE state_lgd_code = $1",
+        [code],
+      );
+      const assemblyLead = await one<{ year: number; party: string; seats: number }>(
+        `SELECT year, party, seats FROM (
+           SELECT year, COALESCE(NULLIF(party, ''), 'Independent') AS party, count(*)::int AS seats
+           FROM constituency_election_results
+           WHERE state_lgd_code = $1 AND kind = 'assembly'
+             AND year = (
+               SELECT max(year) FROM constituency_election_results
+               WHERE state_lgd_code = $1 AND kind = 'assembly'
+             )
+           GROUP BY year, party
+         ) totals
+         ORDER BY seats DESC, party
+         LIMIT 1`,
+        [code],
+      );
       const storedElection = await one<{ kind: string; year: number; election_name: string }>(
         `SELECT kind, year, election_name FROM constituency_election_results
          WHERE state_lgd_code = $1
@@ -715,6 +734,10 @@ export function createApp(): express.Express {
         government: government
           ? { headTitle: government.head_title, headName: government.head_name, coalitionName: government.coalition_name }
           : null,
+        portal: portal ? { title: portal.title, url: portal.portal_url } : null,
+        assemblyLead: assemblyLead
+          ? { year: assemblyLead.year, party: assemblyLead.party, seats: assemblyLead.seats }
+          : null,
         latestElection: storedElection
           ? {
             name: storedElection.election_name,
@@ -737,6 +760,44 @@ export function createApp(): express.Express {
           categories: Array.isArray(row.category) ? row.category : [],
           url: row.scheme_url,
         })),
+        incomeTax: await incomeTaxSummary(code),
+      });
+    } catch (error) { next(error); }
+  });
+
+  authed.get("/me/income-tax", async (req: AuthedRequest, res, next) => {
+    try {
+      const profile = await one<{ state_lgd_code: number | null }>("SELECT state_lgd_code FROM employee_profiles WHERE user_id = $1", [req.auth!.userId]);
+      const snapshot = await latestIncomeTaxSnapshot();
+      if (!snapshot) {
+        res.json({ snapshot: null, stateFiling: null, tabs: [] });
+        return;
+      }
+      const rows = await query<{ tab_caption: string; table_caption: string; header_name: string; values: unknown }>(
+        `SELECT tab_caption, table_caption, header_name, values
+         FROM income_tax_statistic_rows
+         WHERE snapshot_id = $1
+         ORDER BY tab_caption, table_caption, row_order`,
+        [snapshot.id],
+      );
+      const tabs: { caption: string; tables: { caption: string; rows: { label: string; values: string[] }[] }[] }[] = [];
+      for (const row of rows) {
+        let tab = tabs.find((item) => item.caption === row.tab_caption);
+        if (!tab) {
+          tab = { caption: row.tab_caption, tables: [] };
+          tabs.push(tab);
+        }
+        let table = tab.tables.find((item) => item.caption === row.table_caption);
+        if (!table) {
+          table = { caption: row.table_caption, rows: [] };
+          tab.tables.push(table);
+        }
+        table.rows.push({ label: row.header_name, values: Array.isArray(row.values) ? row.values.map(String) : [] });
+      }
+      res.json({
+        snapshot: { year: snapshot.calendar_year, month: snapshot.month_label, sourceUrl: snapshot.source_url, fetchedAt: snapshot.fetched_at },
+        stateFiling: profile?.state_lgd_code ? await incomeTaxSummary(profile.state_lgd_code) : null,
+        tabs,
       });
     } catch (error) { next(error); }
   });
@@ -797,7 +858,7 @@ export function createApp(): express.Express {
 
   authed.get("/me", async (req: AuthedRequest, res, next) => {
     try {
-      const user = await one<{ id: string; email: string | null; phone_e164: string | null; status: string }>("SELECT id, email, phone_e164, status FROM users WHERE id = $1", [req.auth!.userId]);
+      const user = await one<{ id: string; email: string | null; phone_e164: string | null; status: string; created_at: Date }>("SELECT id, email, phone_e164, status, created_at FROM users WHERE id = $1", [req.auth!.userId]);
       const profile = await one<ProfileLocationRow>(profileLocationSql, [req.auth!.userId]);
       const verification = await currentVerification(req.auth!.userId);
       res.json({
@@ -805,9 +866,13 @@ export function createApp(): express.Express {
         email: user?.email ?? null,
         phone: user?.phone_e164 ?? null,
         status: camelEnum(user?.status ?? "Active"),
+        createdAt: user?.created_at ?? null,
         profile: {
           displayName: profile?.display_name,
           city: profile?.city,
+          bio: profile?.bio ?? null,
+          preferredLanguage: profile?.preferred_language ?? "en",
+          photoUrl: profile?.photo_url ?? null,
           experienceBand: camelEnum(profile?.experience_band ?? "Unspecified"),
           industry: camelEnum(profile?.industry ?? "Unspecified"),
           location: profileLocation(profile),
@@ -827,18 +892,29 @@ export function createApp(): express.Express {
       const experience = parseEnum(String(req.body?.experienceBand ?? "Unspecified"), experienceBands, "invalid_experience");
       const industry = parseEnum(String(req.body?.industry ?? "Unspecified"), industries, "invalid_industry");
       const location = await locationSelection(req.body);
+      const languages = ["en", "hi", "te", "ta", "kn", "ml"] as const;
+      const preferredLanguage = languages.includes(String(req.body?.preferredLanguage ?? "") as (typeof languages)[number]) ? String(req.body.preferredLanguage) : "en";
+      const bio = req.body?.bio ? String(req.body.bio).trim() : null;
+      if (bio && bio.length > 280) throw new ApiError(400, "Invalid bio", "Use at most 280 characters.", "invalid_bio");
+      if (bio) ensurePublishable(bio);
+      const photoUrl = req.body?.photoUrl ? String(req.body.photoUrl).trim() : null;
+      if (photoUrl && (!/^https:\/\/.{1,480}$/.test(photoUrl))) throw new ApiError(400, "Invalid photo", "Use an https image address.", "invalid_photo");
       await query(
         `UPDATE employee_profiles
          SET display_name = $2, city = $3, experience_band = $4, industry = $5,
              state_lgd_code = $6, district_lgd_code = $7, sub_district_lgd_code = $8, village_lgd_code = $9,
+             bio = $10, preferred_language = $11, photo_url = $12,
              updated_at = now()
          WHERE user_id = $1`,
-        [req.auth!.userId, displayName, city, experience, industry, location.stateCode, location.districtCode, location.subDistrictCode, location.villageCode],
+        [req.auth!.userId, displayName, city, experience, industry, location.stateCode, location.districtCode, location.subDistrictCode, location.villageCode, bio, preferredLanguage, photoUrl],
       );
       const saved = await one<ProfileLocationRow>(profileLocationSql, [req.auth!.userId]);
       res.json({
         displayName,
         city,
+        bio,
+        preferredLanguage,
+        photoUrl,
         experienceBand: camelEnum(experience),
         industry: camelEnum(industry),
         location: profileLocation(saved),
@@ -846,15 +922,68 @@ export function createApp(): express.Express {
     } catch (error) { next(error); }
   });
 
+  authed.get("/me/activity", async (req: AuthedRequest, res, next) => {
+    try { res.json(await memberActivity(req.auth!.userId)); } catch (error) { next(error); }
+  });
+
+  authed.get("/me/privacy", async (req: AuthedRequest, res, next) => {
+    try { res.json(await memberPrivacy(req.auth!.userId)); } catch (error) { next(error); }
+  });
+
+  authed.put("/me/privacy", async (req: AuthedRequest, res, next) => {
+    try {
+      const current = await memberPrivacy(req.auth!.userId);
+      const visibility = (value: unknown, fallback: string) => {
+        const text = String(value ?? fallback);
+        return text === "public" || text === "members" || text === "only_me" ? text : fallback;
+      };
+      await query(
+        `UPDATE profile_privacy
+         SET profile_visibility = $2, photo_visibility = $3, professional_visibility = $4,
+             location_visibility = $5, activity_visibility = $6, show_participation = $7, updated_at = now()
+         WHERE user_id = $1`,
+        [
+          req.auth!.userId,
+          visibility(req.body?.profileVisibility, current.profileVisibility),
+          visibility(req.body?.photoVisibility, current.photoVisibility),
+          visibility(req.body?.professionalVisibility, current.professionalVisibility),
+          visibility(req.body?.locationVisibility, current.locationVisibility),
+          visibility(req.body?.activityVisibility, current.activityVisibility),
+          req.body?.showParticipation === undefined ? current.showParticipation : req.body.showParticipation === true,
+        ],
+      );
+      res.json(await memberPrivacy(req.auth!.userId));
+    } catch (error) { next(error); }
+  });
+
+  authed.get("/me/civic", async (req: AuthedRequest, res, next) => {
+    try { res.json(await memberCivic(req.auth!.userId)); } catch (error) { next(error); }
+  });
+
   authed.get("/profiles/:id", async (req: AuthedRequest, res, next) => {
     try {
-      const profile = await one<{ id: string; display_name: string; city: string | null; experience_band: string; industry: string }>(
-        `SELECT u.id, p.display_name, p.city, p.experience_band, p.industry FROM users u JOIN employee_profiles p ON p.user_id = u.id WHERE u.id = $1 AND u.status = 'Active'`,
+      const profile = await one<{ id: string; display_name: string; city: string | null; experience_band: string; industry: string; bio: string | null; photo_url: string | null }>(
+        `SELECT u.id, p.display_name, p.city, p.experience_band, p.industry, p.bio, p.photo_url FROM users u JOIN employee_profiles p ON p.user_id = u.id WHERE u.id = $1 AND u.status = 'Active'`,
         [req.params.id],
       );
       if (!profile) throw new ApiError(404, "Not found", "That profile was not found.", "not_found");
+      const privacy = await memberPrivacy(profile.id);
+      const own = profile.id === req.auth!.userId;
+      const show = (level: string) => own || level !== "only_me";
       const verification = await currentVerification(profile.id);
-      res.json({ id: profile.id, displayName: profile.display_name, city: profile.city, experienceBand: camelEnum(profile.experience_band), industry: camelEnum(profile.industry), verificationStatus: verification.status, verificationMethod: verification.method, disclaimer: verification.disclaimer });
+      res.json({
+        id: profile.id,
+        displayName: show(privacy.profileVisibility) ? profile.display_name : "Member",
+        city: show(privacy.locationVisibility) ? profile.city : null,
+        bio: show(privacy.profileVisibility) ? profile.bio : null,
+        photoUrl: show(privacy.photoVisibility) ? profile.photo_url : null,
+        experienceBand: show(privacy.professionalVisibility) ? camelEnum(profile.experience_band) : null,
+        industry: show(privacy.professionalVisibility) ? camelEnum(profile.industry) : null,
+        verificationStatus: verification.status,
+        verificationMethod: own ? verification.method : null,
+        disclaimer: verification.disclaimer,
+        activity: show(privacy.activityVisibility) && (own || privacy.showParticipation) ? await memberActivity(profile.id) : null,
+      });
     } catch (error) { next(error); }
   });
 
@@ -1479,6 +1608,62 @@ export function createApp(): express.Express {
       if (!row) throw new ApiError(404, "Not found", "That logo is no longer listed.", "not_found");
       fs.rmSync(path.join(logoDir, path.basename(row.stored_name)), { force: true });
       res.status(204).end();
+    } catch (error) { next(error); }
+  });
+
+  admin.get("/income-tax/snapshots", electionStaff, async (_req, res, next) => {
+    try {
+      const rows = await query<{ calendar_year: number; month_label: string; fetched_at: string; statistic_rows: number; state_filings: number }>(
+        `SELECT s.calendar_year, s.month_label, s.fetched_at,
+                (SELECT count(*)::int FROM income_tax_statistic_rows r WHERE r.snapshot_id = s.id) AS statistic_rows,
+                (SELECT count(*)::int FROM income_tax_state_filings f WHERE f.snapshot_id = s.id) AS state_filings
+         FROM income_tax_snapshots s
+         ORDER BY s.calendar_year DESC,
+           array_position(ARRAY['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], s.month_label) DESC`,
+      );
+      res.json({
+        items: rows.map((row) => ({
+          year: row.calendar_year,
+          month: row.month_label,
+          fetchedAt: row.fetched_at,
+          statisticRows: row.statistic_rows,
+          stateFilings: row.state_filings,
+        })),
+      });
+    } catch (error) { next(error); }
+  });
+
+  admin.get("/income-tax/snapshots/:year/:month", electionStaff, async (req, res, next) => {
+    try {
+      const year = Number(req.params.year);
+      const month = String(req.params.month ?? "");
+      const snapshot = await one<{ id: string; source_url: string; fetched_at: string }>(
+        `SELECT id, source_url, fetched_at FROM income_tax_snapshots WHERE calendar_year = $1 AND month_label = $2 AND is_history = false`,
+        [year, month],
+      );
+      if (!snapshot) throw new ApiError(404, "Not found", "That month is not stored.", "not_found");
+      const rows = await query<{ tab_caption: string; table_caption: string; header_name: string; values: unknown }>(
+        `SELECT tab_caption, table_caption, header_name, values
+         FROM income_tax_statistic_rows
+         WHERE snapshot_id = $1
+         ORDER BY tab_caption, table_caption, row_order`,
+        [snapshot.id],
+      );
+      const tabs: { caption: string; tables: { caption: string; rows: { label: string; values: string[] }[] }[] }[] = [];
+      for (const row of rows) {
+        let tab = tabs.find((item) => item.caption === row.tab_caption);
+        if (!tab) {
+          tab = { caption: row.tab_caption, tables: [] };
+          tabs.push(tab);
+        }
+        let table = tab.tables.find((item) => item.caption === row.table_caption);
+        if (!table) {
+          table = { caption: row.table_caption, rows: [] };
+          tab.tables.push(table);
+        }
+        table.rows.push({ label: row.header_name, values: Array.isArray(row.values) ? row.values.map(String) : [] });
+      }
+      res.json({ year, month, sourceUrl: snapshot.source_url, fetchedAt: snapshot.fetched_at, tabs });
     } catch (error) { next(error); }
   });
 
@@ -2213,6 +2398,49 @@ async function villageElection(villageCode: number): Promise<{
   };
 }
 
+async function latestIncomeTaxSnapshot(): Promise<{ id: string; calendar_year: number; month_label: string; source_url: string; fetched_at: string } | undefined> {
+  return one(
+    `SELECT id, calendar_year, month_label, source_url, fetched_at
+     FROM income_tax_snapshots
+     ORDER BY calendar_year DESC, fetched_at DESC
+     LIMIT 1`,
+  );
+}
+
+async function incomeTaxSummary(stateLgdCode: number): Promise<{
+  period: string;
+  sourceUrl: string;
+  filingCount: number | null;
+  note: string | null;
+} | null> {
+  const snapshot = await latestIncomeTaxSnapshot();
+  if (!snapshot) return null;
+  const matched = await one<{ total: string; names: string }>(
+    `SELECT COALESCE(sum(filing_count), 0)::text AS total, string_agg(source_name, ' + ' ORDER BY source_name) AS names
+     FROM income_tax_state_filings
+     WHERE snapshot_id = $1 AND state_lgd_code = $2`,
+    [snapshot.id, stateLgdCode],
+  );
+  let filingCount = Number(matched?.total ?? 0);
+  let note: string | null = null;
+  if (!filingCount && stateLgdCode === 38) {
+    const split = await one<{ total: string; names: string }>(
+      `SELECT COALESCE(sum(filing_count), 0)::text AS total, string_agg(source_name, ' + ' ORDER BY source_name) AS names
+       FROM income_tax_state_filings
+       WHERE snapshot_id = $1 AND state_lgd_code IS NULL AND (source_name ILIKE '%DADRA%' OR source_name ILIKE '%DAMAN%')`,
+      [snapshot.id],
+    );
+    filingCount = Number(split?.total ?? 0);
+    note = split?.names ? `Income Tax portal lists ${split.names} separately.` : null;
+  }
+  return {
+    period: `${snapshot.month_label} ${snapshot.calendar_year}`,
+    sourceUrl: snapshot.source_url,
+    filingCount: filingCount > 0 ? filingCount : null,
+    note,
+  };
+}
+
 function memberLocationCode(value: unknown): number | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   const parsed = Number(value);
@@ -2220,11 +2448,131 @@ function memberLocationCode(value: unknown): number | undefined {
   return parsed;
 }
 
+async function memberPrivacy(userId: string) {
+  await query(
+    `INSERT INTO profile_privacy (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
+    [userId],
+  );
+  const row = await one<{
+    profile_visibility: string;
+    photo_visibility: string;
+    professional_visibility: string;
+    location_visibility: string;
+    activity_visibility: string;
+    show_participation: boolean;
+  }>("SELECT profile_visibility, photo_visibility, professional_visibility, location_visibility, activity_visibility, show_participation FROM profile_privacy WHERE user_id = $1", [userId]);
+  return {
+    profileVisibility: row?.profile_visibility ?? "members",
+    photoVisibility: row?.photo_visibility ?? "members",
+    professionalVisibility: row?.professional_visibility ?? "members",
+    locationVisibility: row?.location_visibility ?? "only_me",
+    activityVisibility: row?.activity_visibility ?? "only_me",
+    showParticipation: row?.show_participation === true,
+    note: "Public and registered members see the same fields in this app, because every signed-in person is a member. Only me hides a field from other members. Poll choices stay separate from the voter record. This setting does not add cryptographic anonymity.",
+  };
+}
+
+async function memberActivity(userId: string) {
+  const row = await one<{ posts: number; comments: number; polls: number; saved: number; followers: number; following: number }>(
+    `SELECT
+       (SELECT count(*)::int FROM posts WHERE author_id = $1 AND status = 'Published') AS posts,
+       (SELECT count(*)::int FROM comments WHERE author_id = $1 AND status = 'Published') AS comments,
+       (SELECT count(*)::int FROM poll_eligibilities WHERE user_id = $1) AS polls,
+       (SELECT count(*)::int FROM saved_posts WHERE user_id = $1) AS saved,
+       (SELECT count(*)::int FROM member_follows WHERE followee_id = $1) AS followers,
+       (SELECT count(*)::int FROM member_follows WHERE follower_id = $1) AS following`,
+    [userId],
+  );
+  return {
+    discussions: row?.posts ?? 0,
+    comments: row?.comments ?? 0,
+    pollsParticipated: row?.polls ?? 0,
+    savedPosts: row?.saved ?? 0,
+    followers: row?.followers ?? 0,
+    following: row?.following ?? 0,
+  };
+}
+
+async function memberCivic(userId: string) {
+  const profile = await one<{ state_lgd_code: number | null; village_lgd_code: number | null }>(
+    "SELECT state_lgd_code, village_lgd_code FROM employee_profiles WHERE user_id = $1",
+    [userId],
+  );
+  const empty = { assembly: null as unknown, parliament: null as unknown, schemes: [] as unknown[], manifestos: [] as unknown[], promises: null as unknown, polls: [] as unknown[] };
+  if (!profile?.state_lgd_code) return empty;
+  const assembly = profile.village_lgd_code ? await villageElection(profile.village_lgd_code) : null;
+  let parliament: Record<string, unknown> | null = null;
+  if (assembly?.matched && assembly.constituencyNumber) {
+    const segment = await one<{ pc_no: number; pc_name: string }>(
+      `SELECT s.pc_no, c.name AS pc_name
+       FROM assembly_segments s
+       JOIN lok_sabha_constituencies c ON c.state_lgd_code = s.state_lgd_code AND c.pc_no = s.pc_no
+       WHERE s.state_lgd_code = $1 AND s.ac_no = $2
+       LIMIT 1`,
+      [profile.state_lgd_code, assembly.constituencyNumber],
+    );
+    if (segment) {
+      const result = await one<{ winning_candidate: string; winning_party: string; runner_up_candidate: string | null; margin_votes: number | null }>(
+        "SELECT winning_candidate, winning_party, runner_up_candidate, margin_votes FROM lok_sabha_results WHERE state_lgd_code = $1 AND pc_no = $2",
+        [profile.state_lgd_code, segment.pc_no],
+      );
+      parliament = {
+        constituency: segment.pc_name,
+        number: segment.pc_no,
+        year: 2024,
+        winner: result?.winning_candidate ?? null,
+        party: result?.winning_party ?? null,
+        runnerUp: result?.runner_up_candidate ?? null,
+        margin: result?.margin_votes ?? null,
+        note: "Latest stored Lok Sabha result for the parliamentary constituency linked to this assembly segment. Not labelled as the current MP.",
+      };
+    }
+  }
+  const schemes = await query<{ scheme_name: string; level: string; description: string | null; scheme_url: string }>(
+    `SELECT scheme_name, level, description, scheme_url FROM government_schemes
+     WHERE state_lgd_code = $1 OR state_lgd_code IS NULL
+     ORDER BY scheme_name LIMIT 8`,
+    [profile.state_lgd_code],
+  );
+  const manifestos = await query<{ title: string; language: string; document_url: string | null; party: string | null; source_url: string | null }>(
+    `SELECT m.title, m.language, m.document_url, p.abbreviation AS party, s.source_url
+     FROM civic_manifestos m
+     LEFT JOIN civic_parties p ON p.id = m.party_id
+     LEFT JOIN civic_sources s ON s.id = m.source_id
+     WHERE m.publication_status = 'published' AND m.deleted_at IS NULL AND (m.state_lgd_code = $1 OR m.state_lgd_code IS NULL)
+     ORDER BY m.updated_at DESC LIMIT 8`,
+    [profile.state_lgd_code],
+  );
+  const promiseRows = await query<{ status: string; count: number }>(
+    `SELECT pr.status, count(*)::int AS count
+     FROM civic_promises pr
+     JOIN civic_manifestos m ON m.id = pr.manifesto_id
+     WHERE pr.publication_status = 'published' AND m.publication_status = 'published'
+       AND (m.state_lgd_code = $1 OR m.state_lgd_code IS NULL)
+     GROUP BY pr.status`,
+    [profile.state_lgd_code],
+  );
+  const polls = await query<{ id: string; question: string; status: string }>(
+    "SELECT id, question, status FROM polls ORDER BY sequence DESC LIMIT 5",
+  );
+  return {
+    assembly,
+    parliament,
+    schemes: schemes.map((row) => ({ name: row.scheme_name, level: row.level, summary: row.description, url: row.scheme_url })),
+    manifestos: manifestos.map((row) => ({ title: row.title, language: row.language, party: row.party, url: row.document_url, source: row.source_url })),
+    promises: promiseRows.length === 0 ? null : Object.fromEntries(promiseRows.map((row) => [row.status, row.count])),
+    polls: polls.map((row) => ({ id: row.id, title: row.question, status: row.status })),
+  };
+}
+
 interface ProfileLocationRow {
   display_name: string;
   city: string | null;
   experience_band: string;
   industry: string;
+  bio: string | null;
+  preferred_language: string;
+  photo_url: string | null;
   state_lgd_code: number | null;
   state_name: string | null;
   district_lgd_code: number | null;
@@ -2235,7 +2583,7 @@ interface ProfileLocationRow {
   village_name: string | null;
 }
 
-const profileLocationSql = `SELECT p.display_name, p.city, p.experience_band, p.industry,
+const profileLocationSql = `SELECT p.display_name, p.city, p.experience_band, p.industry, p.bio, p.preferred_language, p.photo_url,
   p.state_lgd_code, s.name_en AS state_name,
   p.district_lgd_code, d.name_en AS district_name,
   p.sub_district_lgd_code, sd.name_en AS sub_district_name,
