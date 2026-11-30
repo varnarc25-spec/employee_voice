@@ -26,6 +26,7 @@ import PortalLogosView from "./views/PortalLogosView.vue";
 import AccessView from "./views/AccessView.vue";
 import IncomeTaxStatisticsView from "./views/IncomeTaxStatisticsView.vue";
 import IncomeTaxArticlesView from "./views/IncomeTaxArticlesView.vue";
+import NewsDeskView from "./views/NewsDeskView.vue";
 
 const router = createRouter({
   history: createWebHistory(),
@@ -54,6 +55,7 @@ const router = createRouter({
         { path: "appeals", component: AppealsView },
         { path: "polls", component: PollsView },
         { path: "announcements", component: AnnouncementsView },
+        { path: "news", component: NewsDeskView },
         { path: "privacy", component: PrivacyView },
         { path: "audit", component: AuditView },
         { path: "access", component: AccessView },

@@ -126,7 +126,7 @@ class _MyStateScreenState extends State<MyStateScreen> {
                               trailing: const Icon(Icons.open_in_new),
                               onTap: () {
                                 final url = portal["url"] as String?;
-                                if (url != null) launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                                if (url != null) launchUrl(Uri.parse(url), mode: LaunchMode.inAppBrowserView);
                               },
                             ),
                           if (assemblyLead != null)
@@ -218,7 +218,7 @@ class _MyStateScreenState extends State<MyStateScreen> {
       _section("Schemes", "No official scheme link is stored for this state.");
       return;
     }
-    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    await launchUrl(Uri.parse(url), mode: LaunchMode.inAppBrowserView);
   }
 
   void _section(String title, String body) {
@@ -267,7 +267,7 @@ class _BenefitsSection extends StatelessWidget {
             trailing: const Icon(Icons.open_in_new, size: 18),
             onTap: () {
               final url = scheme["url"] as String?;
-              if (url != null) launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+              if (url != null) launchUrl(Uri.parse(url), mode: LaunchMode.inAppBrowserView);
             },
           ),
         const Divider(),
@@ -294,7 +294,7 @@ class _BenefitsSection extends StatelessWidget {
                 trailing: const Icon(Icons.open_in_new, size: 18),
                 onTap: () {
                   final url = scheme["url"] as String?;
-                  if (url != null) launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                  if (url != null) launchUrl(Uri.parse(url), mode: LaunchMode.inAppBrowserView);
                 },
               ),
           ],
@@ -502,7 +502,7 @@ class _IncomeTaxScreenState extends State<IncomeTaxScreen> {
             ],
             if (snapshot?["sourceUrl"] != null)
               TextButton(
-                onPressed: () => launchUrl(Uri.parse(snapshot!["sourceUrl"] as String), mode: LaunchMode.externalApplication),
+                onPressed: () => launchUrl(Uri.parse(snapshot!["sourceUrl"] as String), mode: LaunchMode.inAppBrowserView),
                 child: const Text("Open the source data"),
               ),
           ],

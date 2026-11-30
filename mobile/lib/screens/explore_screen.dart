@@ -105,7 +105,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 borderRadius: BorderRadius.circular(8),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
-                  onTap: () => launchUrl(Uri.parse(_schemeUrl!), mode: LaunchMode.externalApplication),
+                  onTap: () => launchUrl(Uri.parse(_schemeUrl!), mode: LaunchMode.inAppBrowserView),
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Row(
@@ -188,7 +188,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         if (_items.length == index + 1 && _total > _items.length) "$_total in this list",
                       ].where((part) => part.isNotEmpty).join("\n")),
                       trailing: page == null ? null : const Icon(Icons.open_in_new, size: 18),
-                      onTap: page == null ? null : () => launchUrl(Uri.parse(page), mode: LaunchMode.externalApplication),
+                      onTap: page == null ? null : () => launchUrl(Uri.parse(page), mode: LaunchMode.inAppBrowserView),
                     ),
                   );
                 },

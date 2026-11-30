@@ -236,6 +236,13 @@ class SignInScreen extends StatefulWidget {
 class _SignInScreenState extends State<SignInScreen> {
   bool _busy = false;
   String? _message;
+  final _referral = TextEditingController();
+
+  @override
+  void dispose() {
+    _referral.dispose();
+    super.dispose();
+  }
 
   Future<void> _gmail(AppState state) async {
     setState(() {
@@ -254,7 +261,7 @@ class _SignInScreenState extends State<SignInScreen> {
         if (mounted) setState(() => _message = "Google did not return a sign-in token.");
         return;
       }
-      await state.signInWithGoogle(idToken, adult: true, terms: true);
+      await state.signInWithGoogle(idToken, adult: true, terms: true, referralId: _referral.text);
     } on PlatformException catch (error) {
       final cancelled = (error.code).toLowerCase().contains("cancel") || (error.message ?? "").toLowerCase().contains("cancel");
       if (mounted && !cancelled) setState(() => _message = "Sign-in did not finish. Try again.");
@@ -303,6 +310,15 @@ class _SignInScreenState extends State<SignInScreen> {
                         ),
                         onPressed: _busy ? null : () => _gmail(state),
                         child: const Text("Continue with Gmail"),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _referral,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: InputDecoration(
+                        labelText: "Referral ID (optional)",
+                        labelStyle: _poppins(size: 13, color: _muted),
                       ),
                     ),
                     if (_message != null) ...[

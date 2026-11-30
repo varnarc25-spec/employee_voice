@@ -20,6 +20,7 @@
 
 # Node
 **/node_modules/
+backend/node/public/photos/
 **/dist/
 **/.next/
 

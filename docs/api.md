@@ -24,7 +24,9 @@ Access tokens last 15 minutes. Refresh tokens are 32 random bytes, stored as SHA
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/api/v1/me` | Own email, profile, verification status |
-| PUT | `/api/v1/me/profile` | Display name, optional city, bio, preferred language, https photo URL, experience band, industry, location |
+| PUT | `/api/v1/me/profile` | Display name, optional city, bio, preferred language, experience band, industry, location. A photo URL is kept unless `photoUrl` is sent |
+| POST | `/api/v1/me/photo` | JPEG or PNG from the device, stored as the profile photo |
+| DELETE | `/api/v1/me/photo` | Removes the stored profile photo |
 | GET | `/api/v1/me/activity` | Discussion, comment, poll, saved-post, follower, and following counts |
 | GET, PUT | `/api/v1/me/privacy` | Profile field visibility. `only_me` hides a field from other members |
 | GET | `/api/v1/me/civic` | Stored assembly match, linked Lok Sabha result, schemes, published manifestos, promise counts, and recent polls |
@@ -81,6 +83,18 @@ Posts and comments that contain an email address, an Indian mobile number, a 12-
 | GET | `/api/v1/legal/organizing-consent` | Anonymous |
 | GET | `/api/v1/legal/{privacy,terms,guidelines,appeals}` | Draft text |
 | GET, POST | `/api/v1/admin/...` | Role policies on the server |
+
+News desk, administrator only:
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/api/v1/admin/news/sources` | Configured RSS and GDELT sources. New sources stay on manual review |
+| POST | `/api/v1/admin/news/fetch` | Collects due headlines. Does not copy full articles |
+| GET | `/api/v1/admin/news/articles?status=pending_review` | Review queue |
+| POST | `/api/v1/admin/news/articles/{id}/publish` | Publishes a short source post into the existing feed |
+| POST | `/api/v1/admin/news/articles/{id}/reject` | |
+
+Paid providers such as NewsAPI, GNews, and NewsData.io are not enabled. Add them only when a subscription allows production use. A fetch runs every 30 minutes while the API process is running.
 
 Admin policies:
 

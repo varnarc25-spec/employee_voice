@@ -22,6 +22,7 @@ class FormRules {
 
   static String? postTitle(String value) {
     final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
     if (trimmed.length < 3 || trimmed.length > 120) return "Use a title between 3 and 120 characters.";
     if (looksLikePersonalData(trimmed)) return "Remove email addresses, phone numbers, and identity numbers.";
     return null;

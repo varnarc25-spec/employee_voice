@@ -208,7 +208,7 @@ class _GuidelinesScreenState extends State<GuidelinesScreen> {
                   borderRadius: BorderRadius.circular(8),
                   onTap: () {
                     final link = logo["linkUrl"] as String?;
-                    if (link != null) launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+                    if (link != null) launchUrl(Uri.parse(link), mode: LaunchMode.inAppBrowserView);
                   },
                   child: Padding(
                     padding: const EdgeInsets.all(8),

@@ -125,21 +125,23 @@ class AppState extends ChangeNotifier {
     return body["message"] as String? ?? "Check your phone.";
   }
 
-  Future<void> verifyPhoneCode(String phone, String code, {required bool adult, required bool terms}) async {
+  Future<void> verifyPhoneCode(String phone, String code, {required bool adult, required bool terms, String? referralId}) async {
     final body = await client.post("/api/v1/auth/phone/verify", {
       "phone": phone.trim(),
       "code": code.trim(),
       "confirmedAdult": adult,
       "acceptedTerms": terms,
+      if (referralId != null && referralId.trim().isNotEmpty) "referralId": referralId.trim(),
     });
     await _storeSession(body);
   }
 
-  Future<void> signInWithGoogle(String idToken, {required bool adult, required bool terms}) async {
+  Future<void> signInWithGoogle(String idToken, {required bool adult, required bool terms, String? referralId}) async {
     final body = await client.post("/api/v1/auth/google", {
       "idToken": idToken,
       "confirmedAdult": adult,
       "acceptedTerms": terms,
+      if (referralId != null && referralId.trim().isNotEmpty) "referralId": referralId.trim(),
     });
     await _storeSession(body);
   }

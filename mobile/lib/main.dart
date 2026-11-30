@@ -7,11 +7,13 @@ import "screens/profile_screen.dart";
 import "screens/account_screens.dart";
 import "screens/auth_screens.dart";
 import "screens/explore_screen.dart";
+import "screens/composer_screen.dart";
 import "screens/feed_screens.dart";
 import "screens/involved_screen.dart";
 import "screens/my_state_screen.dart";
 import "screens/polls_screen.dart";
-import "screens/tax_info_screen.dart";
+import "screens/referrals_screen.dart";
+import "screens/tax_salary_screen.dart";
 
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({required AppState state, required super.child, super.key}) : super(notifier: state);
@@ -57,22 +59,23 @@ class _EmployeeVoiceAppState extends State<EmployeeVoiceApp> {
       ShellRoute(
         builder: (context, state, child) => AppShell(child: child),
         routes: [
-          GoRoute(path: "/feed", builder: (context, state) => const FeedScreen()),
+          GoRoute(path: "/feed", builder: (context, state) => FeedScreen(initialScope: state.uri.queryParameters["scope"])),
           GoRoute(
             path: "/explore",
             builder: (context, state) => ExploreScreen(initialQuery: state.uri.queryParameters["q"] ?? ""),
           ),
-          GoRoute(path: "/compose", builder: (context, state) => const ComposeScreen()),
+          GoRoute(path: "/compose", builder: (context, state) => ComposerScreen(startAsPoll: state.uri.queryParameters["poll"] == "1")),
           GoRoute(
             path: "/posts/:id",
             builder: (context, state) => PostScreen(postId: state.pathParameters["id"]!),
           ),
-          GoRoute(path: "/tax", builder: (context, state) => const TaxInfoScreen()),
+          GoRoute(path: "/tax", builder: (context, state) => const TaxSalaryScreen()),
           GoRoute(path: "/polls", builder: (context, state) => const PollsScreen()),
           GoRoute(path: "/state", builder: (context, state) => const MyStateScreen()),
           GoRoute(path: "/involved", builder: (context, state) => const InvolvedScreen()),
           GoRoute(path: "/alerts", builder: (context, state) => const AlertsScreen()),
           GoRoute(path: "/profile", builder: (context, state) => const ProfileScreen()),
+          GoRoute(path: "/referrals", builder: (context, state) => const ReferralsScreen()),
           GoRoute(path: "/verification", builder: (context, state) => const VerificationScreen()),
           GoRoute(path: "/guidelines", builder: (context, state) => const GuidelinesScreen()),
           GoRoute(
@@ -147,15 +150,17 @@ class _AppShellState extends State<AppShell> {
     if (matched != null) _index = matched;
     return Scaffold(
       body: widget.child,
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: location.startsWith("/compose")
+          ? null
+          : NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (value) {
           const paths = ["/feed", "/tax", "/state", "/polls", "/profile"];
           context.go(paths[value]);
         },
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.forum_outlined), label: "Feed"),
-          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: "Tax Info"),
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: "Home"),
+          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: "Tax & Salary"),
           NavigationDestination(icon: Icon(Icons.map_outlined), label: "My state"),
           NavigationDestination(icon: Icon(Icons.how_to_vote_outlined), label: "Poll"),
           NavigationDestination(icon: Icon(Icons.person_outline), label: "Profile"),

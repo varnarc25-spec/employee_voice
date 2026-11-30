@@ -37,11 +37,20 @@ class NoticeBanner extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xFFFFF8E8),
-          border: Border.all(color: const Color(0xFFE2D3A4)),
+          color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1C3650) : const Color(0xFFFFF8E8),
+          border: Border.all(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF263B55) : const Color(0xFFE2D3A4)),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Padding(padding: const EdgeInsets.all(12), child: Text(text)),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            text,
+            style: TextStyle(
+              color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A),
+              height: 1.4,
+            ),
+          ),
+        ),
       ),
     );
   }

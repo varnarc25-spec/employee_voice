@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { Express, NextFunction, Request, Response, Router } from "express";
 import { exec, one, query } from "./db.js";
+import { insertConfiguredPoll, pollGeography } from "./poll-engine.js";
 import { appendMailbox } from "./mailbox.js";
 import {
   ApiError,
@@ -322,6 +323,64 @@ export function attachCommunityRoutes(app: Express, authed: Router, admin: Route
       await query("UPDATE appeals SET status = $2, decided_at = now(), decided_by_id = $3 WHERE id = $1", [appeal.id, nextStatus, uid(req)]);
       await query("UPDATE reports SET appeal_status = $2 WHERE id = $1", [appeal.report_id, nextStatus]);
       res.sendStatus(204);
+    } catch (error) { next(error); }
+  });
+
+  admin.post("/polls", staff(["Moderator"]), async (req, res, next) => {
+    try {
+      const options = Array.isArray(req.body?.options) ? req.body.options.map((item: unknown) => String(item)) : [];
+      const id = await insertConfiguredPoll(uid(req), { ...req.body, options }, true);
+      res.status(201).json(await pollView(id, uid(req)));
+    } catch (error) { next(error); }
+  });
+
+  admin.get("/polls/templates", staff(["Moderator"]), async (_req, res, next) => {
+    try { res.json(await query("SELECT id, name, format, question, options FROM poll_templates WHERE active = true ORDER BY name")); } catch (error) { next(error); }
+  });
+
+  admin.post("/polls/templates", staff(["Moderator"]), async (req, res, next) => {
+    try {
+      const name = String(req.body?.name ?? "").trim();
+      const question = String(req.body?.question ?? "").trim();
+      const format = String(req.body?.format ?? "SINGLE_CHOICE");
+      const options = Array.isArray(req.body?.options) ? req.body.options.map((item: unknown) => String(item).trim()).filter(Boolean) : [];
+      if (name.length < 3 || question.length < 8) throw new ApiError(400, "Invalid template", "Add a name and a question.", "invalid_poll");
+      await query("INSERT INTO poll_templates (id, name, format, question, options) VALUES ($1, $2, $3, $4, $5)", [crypto.randomUUID(), name.slice(0, 80), format, question.slice(0, 200), options]);
+      res.sendStatus(201);
+    } catch (error) { next(error); }
+  });
+
+  admin.get("/polls/questions", staff(["Moderator"]), async (_req, res, next) => {
+    try { res.json(await query("SELECT id, text, format, options, category_slug FROM poll_question_bank WHERE active = true ORDER BY text")); } catch (error) { next(error); }
+  });
+
+  admin.post("/polls/questions", staff(["Moderator"]), async (req, res, next) => {
+    try {
+      const text = String(req.body?.text ?? "").trim();
+      const format = String(req.body?.format ?? "SINGLE_CHOICE");
+      const options = Array.isArray(req.body?.options) ? req.body.options.map((item: unknown) => String(item).trim()).filter(Boolean) : [];
+      if (text.length < 8) throw new ApiError(400, "Invalid question", "Write a question of at least 8 characters.", "invalid_poll");
+      await query("INSERT INTO poll_question_bank (id, text, format, options, category_slug) VALUES ($1, $2, $3, $4, $5)", [crypto.randomUUID(), text.slice(0, 200), format, options, req.body?.categorySlug ?? null]);
+      res.sendStatus(201);
+    } catch (error) { next(error); }
+  });
+
+  admin.get("/polls/:id/geography", staff(["Moderator"]), async (req, res, next) => {
+    try { res.json({ items: await pollGeography(req.params.id), note: "State counts are participants, not how they answered. States with fewer than 5 participants are omitted." }); } catch (error) { next(error); }
+  });
+
+  admin.get("/polls/:id/export", staff(["Moderator"]), async (req, res, next) => {
+    try {
+      const poll = await one<{ question: string }>("SELECT question FROM polls WHERE id = $1", [req.params.id]);
+      if (!poll) throw new ApiError(404, "Not found", "That poll was not found.", "not_found");
+      const rows = await query<{ question_key: string; payload: { optionIds?: string[]; value?: number; text?: string } }>("SELECT question_key, payload FROM poll_answers WHERE poll_id = $1", [req.params.id]);
+      const lines = ["question_key,value"];
+      for (const row of rows) {
+        const value = row.payload.text ? "[written response withheld]" : (row.payload.optionIds ?? []).join(" ") || String(row.payload.value ?? "");
+        lines.push(`${row.question_key},${value.replaceAll(",", " ")}`);
+      }
+      res.setHeader("content-type", "text/csv; charset=utf-8");
+      res.send(`# ${poll.question}\n# Aggregate export. No member identity. Written answers are withheld.\n${lines.join("\n")}\n`);
     } catch (error) { next(error); }
   });
 

@@ -6,7 +6,7 @@
 
 **Grievance contact:** [Name, email, and postal address to be inserted before launch]
 
-**Version:** draft-2026-10-16
+**Version:** draft-2026-11-29
 
 Employee Voice India is an independent community for people who work in information technology in India. It is not a government service, not a court, and not a registered trade union.
 
@@ -14,12 +14,15 @@ Employee Voice India is an independent community for people who work in informat
 
 This notice describes personal data the community stores when you use the Android app, the public account-deletion page, or the admin dashboard. It is written so you can see what members, moderators, reviewers, administrators, and infrastructure operators can access. The service does not provide absolute anonymity.
 
+**Note:** Other than login details, polls, and referrals, we do not store your content on our servers. Tax, salary, expenses, and similar tools stay on your phone.
+
 ## Data we collect
 
 - **Account:** email address, account status, and sign-in session records. We store a hash of the refresh token, not the token itself. We do not store a password.
 - **Profile:** a display name you choose, and optional city, experience band, and broad industry. We do not ask for your legal name.
 - **Community content:** posts, comments, reactions, poll questions, and poll options you submit.
 - **Poll participation:** a record that you voted in a poll. The option you selected is stored without your account id. See the poll section below.
+- **Referrals:** your referral ID, names you type when you share the app, and whether the invited person later joined with that ID.
 - **Employment check:** the method you chose, status, timestamps, and, for a limited time, the work email or the employer name and note you submitted. We do not ask you to upload identity documents.
 - **Reports and appeals:** reason codes, details you write, and moderation decisions.
 - **Blocks:** the fact that you blocked another member.

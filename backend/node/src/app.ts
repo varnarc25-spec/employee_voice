@@ -6,6 +6,10 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { OAuth2Client } from "google-auth-library";
 import { MOBILE_AUTH0_REDIRECT, auth0Configured, beginAuth0, completeAuth0, exchangeAuth0Code } from "./auth0.js";
 import { attachCommunityRoutes } from "./community.js";
+import { assertPollEligibility, attachPollPlatform } from "./poll-platform.js";
+import { attachSignupReferral, createInvite, listMyReferrals } from "./referrals.js";
+import { attachNewsRoutes, safePublicUrl } from "./news.js";
+import { aggregateQuestion, applyLanguage, insertConfiguredPoll, POLL_FORMATS, validateAnswers, type PollAnswer, type PollConfig } from "./poll-engine.js";
 import { config } from "./config.js";
 import { exec, one, query } from "./db.js";
 import { appendMailbox, recentMailbox } from "./mailbox.js";
@@ -286,7 +290,9 @@ export function createApp(): express.Express {
       const phone = normalizeIndiaPhone(String(req.body?.phone ?? ""));
       if (!await checkPhone(phone, String(req.body?.code ?? ""))) throw new ApiError(401, "Sign-in required", "That code is not valid. Request a new one.", "invalid_code");
       let user = await one<{ id: string }>("SELECT id FROM users WHERE phone_e164 = $1 AND status <> 'Deleted'", [phone]);
+      const isNew = !user;
       const userId = user?.id ?? await createMember({ phone }, "mobile");
+      if (isNew) await attachSignupReferral(userId, req.body?.referralId);
       res.json(await issueSession(userId, "mobile"));
     } catch (error) { next(error); }
   });
@@ -314,8 +320,10 @@ export function createApp(): express.Express {
       }
       const appClient = String(req.body?.client ?? "mobile");
       if (appClient !== "mobile" && appClient !== "admin") throw new ApiError(400, "Invalid client", "Client must be mobile or admin.", "invalid_client");
+      const isNew = !user;
       const userId = user?.id ?? await createMember({ email, google: payload.sub, name: payload.name }, appClient);
       if (user) await query("UPDATE users SET google_subject = COALESCE(google_subject, $2), email = COALESCE(email, $3), updated_at = now() WHERE id = $1", [userId, payload.sub, email]);
+      if (isNew) await attachSignupReferral(userId, req.body?.referralId);
       res.json(await issueSession(userId, appClient));
     } catch (error) { next(error); }
   });
@@ -344,8 +352,10 @@ export function createApp(): express.Express {
         if (byEmail?.linkedin_subject && byEmail.linkedin_subject !== profile.sub) throw new ApiError(409, "Account already linked", "That email is already linked to a different LinkedIn account.", "identity_conflict");
         user = byEmail;
       }
+      const isNew = !user;
       const userId = user?.id ?? await createMember({ email, linkedin: profile.sub, name: profile.name }, "mobile");
       if (user) await query("UPDATE users SET linkedin_subject = COALESCE(linkedin_subject, $2), updated_at = now() WHERE id = $1", [userId, profile.sub]);
+      if (isNew) await attachSignupReferral(userId, req.body?.referralId);
       res.json(await issueSession(userId, "mobile"));
     } catch (error) { next(error); }
   });
@@ -380,7 +390,9 @@ export function createApp(): express.Express {
       let user = await one<{ id: string; status: string }>("SELECT id, status FROM users WHERE email = $1", [payload.email]);
       if (user?.status === "Deleted") throw new ApiError(401, "Sign-in required", "This account is closed.", "account_closed");
       if (user?.status === "Deactivated") await query("UPDATE users SET status = 'Active', deactivated_at = NULL, updated_at = now() WHERE id = $1", [user.id]);
+      const isNew = !user;
       const userId = user?.id ?? await createMember({ email: payload.email }, String(req.body?.client ?? "admin"));
+      if (isNew) await attachSignupReferral(userId, req.body?.referralId);
       res.json(await issueSession(userId, String(req.body?.client ?? "admin")));
     } catch (error) { next(error); }
   });
@@ -435,7 +447,9 @@ export function createApp(): express.Express {
       if (!profile.emailVerified) throw new ApiError(401, "Sign-in required", "Auth0 did not confirm that email.", "invalid_auth0_token");
       const email = normalizeEmail(profile.email);
       let user = await one<{ id: string }>("SELECT id FROM users WHERE email = $1 AND status <> 'Deleted'", [email]);
+      const isNew = !user;
       const userId = user?.id ?? await createMember({ email, name: profile.name }, "mobile");
+      if (isNew) await attachSignupReferral(userId, req.body?.referralId);
       res.json(await issueSession(userId, "mobile"));
     } catch (error) { next(error); }
   });
@@ -897,8 +911,14 @@ export function createApp(): express.Express {
       const bio = req.body?.bio ? String(req.body.bio).trim() : null;
       if (bio && bio.length > 280) throw new ApiError(400, "Invalid bio", "Use at most 280 characters.", "invalid_bio");
       if (bio) ensurePublishable(bio);
-      const photoUrl = req.body?.photoUrl ? String(req.body.photoUrl).trim() : null;
-      if (photoUrl && (!/^https:\/\/.{1,480}$/.test(photoUrl))) throw new ApiError(400, "Invalid photo", "Use an https image address.", "invalid_photo");
+      const currentPhoto = await one<{ photo_url: string | null }>("SELECT photo_url FROM employee_profiles WHERE user_id = $1", [req.auth!.userId]);
+      let photoUrl = currentPhoto?.photo_url ?? null;
+      if (req.body && Object.prototype.hasOwnProperty.call(req.body, "photoUrl")) {
+        const incoming = req.body.photoUrl ? String(req.body.photoUrl).trim() : null;
+        const ownFile = incoming === `/photos/${req.auth!.userId}.jpg` || incoming === `/photos/${req.auth!.userId}.png`;
+        if (incoming && !ownFile && !/^https:\/\/.{1,480}$/.test(incoming)) throw new ApiError(400, "Invalid photo", "Use a photo from this device or an https image address.", "invalid_photo");
+        photoUrl = incoming;
+      }
       await query(
         `UPDATE employee_profiles
          SET display_name = $2, city = $3, experience_band = $4, industry = $5,
@@ -919,6 +939,32 @@ export function createApp(): express.Express {
         industry: camelEnum(industry),
         location: profileLocation(saved),
       });
+    } catch (error) { next(error); }
+  });
+
+  authed.post("/me/photo", async (req: AuthedRequest, res, next) => {
+    try {
+      const bytes = Buffer.from(String(req.body?.data ?? ""), "base64");
+      const jpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8;
+      const png = bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50;
+      if ((!jpeg && !png) || bytes.length > 1_500_000) throw new ApiError(400, "Invalid photo", "Choose a JPEG or PNG under 1.5 MB.", "invalid_photo");
+      const ext = jpeg ? "jpg" : "png";
+      const photosDir = path.join(publicDir, "photos");
+      fs.mkdirSync(photosDir, { recursive: true });
+      for (const oldExt of ["jpg", "png"]) fs.rmSync(path.join(photosDir, `${req.auth!.userId}.${oldExt}`), { force: true });
+      fs.writeFileSync(path.join(photosDir, `${req.auth!.userId}.${ext}`), bytes);
+      const photoUrl = `/photos/${req.auth!.userId}.${ext}`;
+      await query("UPDATE employee_profiles SET photo_url = $2, updated_at = now() WHERE user_id = $1", [req.auth!.userId, photoUrl]);
+      res.json({ photoUrl });
+    } catch (error) { next(error); }
+  });
+
+  authed.delete("/me/photo", async (req: AuthedRequest, res, next) => {
+    try {
+      const photosDir = path.join(publicDir, "photos");
+      for (const ext of ["jpg", "png"]) fs.rmSync(path.join(photosDir, `${req.auth!.userId}.${ext}`), { force: true });
+      await query("UPDATE employee_profiles SET photo_url = NULL, updated_at = now() WHERE user_id = $1", [req.auth!.userId]);
+      res.json({ photoUrl: null });
     } catch (error) { next(error); }
   });
 
@@ -1007,6 +1053,18 @@ export function createApp(): express.Express {
         [crypto.randomUUID(), req.auth!.userId, employer, note],
       );
       res.status(202).json({ message: "The check is waiting for review. No identity document is stored." });
+    } catch (error) { next(error); }
+  });
+
+  authed.get("/me/referrals", async (req: AuthedRequest, res, next) => {
+    try {
+      res.json(await listMyReferrals(req.auth!.userId));
+    } catch (error) { next(error); }
+  });
+
+  authed.post("/me/referrals", async (req: AuthedRequest, res, next) => {
+    try {
+      res.status(201).json(await createInvite(req.auth!.userId, req.body?.inviteeLabel, req.body?.phone));
     } catch (error) { next(error); }
   });
 
@@ -1109,17 +1167,26 @@ export function createApp(): express.Express {
   authed.get("/posts", async (req: AuthedRequest, res, next) => {
     try {
       const category = req.query.category ? parseEnum(String(req.query.category), categories, "invalid_category") : null;
+      const scope = String(req.query.scope ?? "forYou");
+      if (!["forYou", "following", "mine", "saved", "myState"].includes(scope)) throw new ApiError(400, "Invalid feed", "Choose a feed you can open.", "invalid_feed");
       const rows = await query<PostRow>(
-        `SELECT p.id, p.author_id, pr.display_name, p.category, p.title, p.body, p.created_at, p.edited_at,
+        `SELECT p.id, p.author_id, pr.display_name, pr.photo_url, p.category, p.title, p.body, p.anonymous, p.audience, p.comments_enabled, p.content_warning, p.image_url, p.link_url, p.link_title, p.link_domain, p.post_kind, p.created_at, p.edited_at,
                 (SELECT count(*) FROM reactions r WHERE r.target_type = 'Post' AND r.target_id = p.id) AS support_count,
-                (SELECT count(*) FROM comments c WHERE c.post_id = p.id AND c.status = 'Published') AS comment_count
+                (SELECT count(*) FROM comments c WHERE c.post_id = p.id AND c.status = 'Published') AS comment_count,
+                EXISTS (SELECT 1 FROM reactions r WHERE r.target_type = 'Post' AND r.target_id = p.id AND r.user_id = $2) AS viewer_supported,
+                EXISTS (SELECT 1 FROM saved_posts s WHERE s.post_id = p.id AND s.user_id = $2) AS viewer_saved
          FROM posts p JOIN employee_profiles pr ON pr.user_id = p.author_id
          WHERE p.status = 'Published' AND ($1::text IS NULL OR p.category = $1)
+           AND (p.audience = 'members' OR p.author_id = $2 OR EXISTS (SELECT 1 FROM member_follows f WHERE f.follower_id = $2 AND f.followee_id = p.author_id))
+           AND ($3::text <> 'myState' OR p.state_lgd_code = (SELECT state_lgd_code FROM employee_profiles WHERE user_id = $2))
            AND p.author_id NOT IN (SELECT blocked_user_id FROM user_blocks WHERE blocker_id = $2)
-         ORDER BY p.sequence DESC LIMIT 20`,
-        [category, req.auth!.userId],
+           AND ($3::text <> 'following' OR p.author_id IN (SELECT followee_id FROM member_follows WHERE follower_id = $2))
+           AND ($3::text <> 'mine' OR p.author_id = $2)
+           AND ($3::text <> 'saved' OR EXISTS (SELECT 1 FROM saved_posts s WHERE s.post_id = p.id AND s.user_id = $2))
+         ORDER BY CASE WHEN EXISTS (SELECT 1 FROM topic_follows tf WHERE tf.user_id = $2 AND tf.category = p.category) THEN 0 ELSE 1 END, p.sequence DESC LIMIT 30`,
+        [category, req.auth!.userId, scope],
       );
-      res.json({ items: rows.map(toPost), nextCursor: null });
+      res.json({ items: rows.map((row) => toPost(row, req.auth!.userId)), nextCursor: null, scope });
     } catch (error) { next(error); }
   });
 
@@ -1127,13 +1194,33 @@ export function createApp(): express.Express {
     try {
       limit(`post:${req.auth!.userId}`, 10);
       const category = parseEnum(String(req.body?.category ?? ""), categories, "invalid_category");
-      const title = String(req.body?.title ?? "").trim();
       const body = String(req.body?.body ?? "").trim();
-      if (title.length < 3 || title.length > 120 || body.length < 1 || body.length > 5000) throw new ApiError(400, "Invalid post", "Check the title and the post text.", "invalid_post");
+      const title = postHeading(String(req.body?.title ?? ""), body);
+      if (body.length < 1 || body.length > 5000) throw new ApiError(400, "Invalid post", "Write the post before publishing.", "invalid_post");
       ensurePublishable(title);
       ensurePublishable(body);
       const id = crypto.randomUUID();
-      await query("INSERT INTO posts (id, author_id, category, title, body, status, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, 'Published', now(), now())", [id, req.auth!.userId, category, title, body]);
+      const anonymous = req.body?.anonymous === true;
+      const audience = req.body?.audience === "followers" ? "followers" : "members";
+      const commentsEnabled = req.body?.commentsEnabled !== false;
+      const warning = String(req.body?.contentWarning ?? "").trim().slice(0, 80) || null;
+      const stateCode = Number(req.body?.stateLgdCode);
+      const stateLgd = Number.isInteger(stateCode) && stateCode > 0 ? stateCode : null;
+      if (stateLgd) {
+        const state = await one("SELECT lgd_code FROM lgd_states WHERE lgd_code = $1", [stateLgd]);
+        if (!state) throw new ApiError(400, "Invalid state", "Choose a state from the list.", "invalid_state");
+      }
+      const kind = ["post", "question", "discussion", "news"].includes(String(req.body?.kind)) ? String(req.body.kind) : "post";
+      const link = await previewLink(String(req.body?.linkUrl ?? ""));
+      const imageUrl = savePostImage(id, String(req.body?.imageData ?? ""));
+      const scheduled = req.body?.scheduledAt ? new Date(String(req.body.scheduledAt)) : null;
+      const status = scheduled && scheduled.getTime() > Date.now() + 60_000 ? "Scheduled" : "Published";
+      await query(
+        `INSERT INTO posts (id, author_id, category, title, body, anonymous, audience, comments_enabled, content_warning, state_lgd_code, image_url, link_url, link_title, link_domain, post_kind, status, scheduled_at, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, now(), now())`,
+        [id, req.auth!.userId, category, title, body, anonymous, audience, commentsEnabled, warning, stateLgd, imageUrl, link?.url ?? null, link?.title ?? null, link?.domain ?? null, kind, status, status === "Scheduled" ? scheduled : null],
+      );
+      await notifyMentions(id, req.auth!.userId, body);
       res.json(await loadPost(id, req.auth!.userId));
     } catch (error) { next(error); }
   });
@@ -1144,11 +1231,16 @@ export function createApp(): express.Express {
 
   authed.put("/posts/:id", async (req: AuthedRequest, res, next) => {
     try {
-      const title = String(req.body?.title ?? "").trim();
       const body = String(req.body?.body ?? "").trim();
+      const title = postHeading(String(req.body?.title ?? ""), body);
+      const category = req.body?.category ? parseEnum(String(req.body.category), categories, "invalid_category") : null;
+      if (body.length < 1 || body.length > 5000) throw new ApiError(400, "Invalid post", "Write the post before publishing.", "invalid_post");
       ensurePublishable(title);
       ensurePublishable(body);
-      const updated = await exec("UPDATE posts SET title = $3, body = $4, edited_at = now(), updated_at = now() WHERE id = $1 AND author_id = $2 AND status = 'Published'", [req.params.id, req.auth!.userId, title, body]);
+      const updated = await exec(
+        "UPDATE posts SET title = $3, body = $4, category = COALESCE($5, category), edited_at = now(), updated_at = now() WHERE id = $1 AND author_id = $2 AND status = 'Published'",
+        [req.params.id, req.auth!.userId, title, body, category],
+      );
       if (updated === 0) throw new ApiError(404, "Not found", "That post was not found.", "not_found");
       res.json(await loadPost(req.params.id, req.auth!.userId));
     } catch (error) { next(error); }
@@ -1178,8 +1270,9 @@ export function createApp(): express.Express {
       const body = String(req.body?.body ?? "").trim();
       if (!body || body.length > 5000) throw new ApiError(400, "Invalid comment", "Write a comment without personal contact details.", "invalid_comment");
       ensurePublishable(body);
-      const post = await one("SELECT id FROM posts WHERE id = $1 AND status = 'Published'", [req.params.id]);
+      const post = await one<{ comments_enabled: boolean }>("SELECT comments_enabled FROM posts WHERE id = $1 AND status = 'Published'", [req.params.id]);
       if (!post) throw new ApiError(404, "Not found", "That post was not found.", "not_found");
+      if (!post.comments_enabled) throw new ApiError(403, "Replies are closed", "The author turned off replies on this post.", "replies_closed");
       const id = crypto.randomUUID();
       await query("INSERT INTO comments (id, post_id, author_id, body, status, created_at, updated_at) VALUES ($1, $2, $3, $4, 'Published', now(), now())", [id, req.params.id, req.auth!.userId, body]);
       await query("INSERT INTO notifications (id, user_id, type, title, body, created_at) SELECT $1, author_id, 'Reply', 'New reply', 'Someone replied to your post.', now() FROM posts WHERE id = $2 AND author_id <> $3", [crypto.randomUUID(), req.params.id, req.auth!.userId]);
@@ -1217,16 +1310,118 @@ export function createApp(): express.Express {
     } catch (error) { next(error); }
   });
 
+  authed.get("/members/search", async (req: AuthedRequest, res, next) => {
+    try {
+      const q = String(req.query.q ?? "").trim();
+      if (q.length < 2) return res.json({ items: [] });
+      const rows = await query<{ user_id: string; display_name: string }>(
+        `SELECT user_id, display_name FROM employee_profiles
+         WHERE display_name ILIKE $1
+           AND user_id NOT IN (SELECT blocked_user_id FROM user_blocks WHERE blocker_id = $2)
+         ORDER BY display_name LIMIT 8`,
+        [`%${q.replace(/[%_]/g, "")}%`, req.auth!.userId],
+      );
+      res.json({ items: rows.map((row) => ({ id: row.user_id, displayName: row.display_name })) });
+    } catch (error) { next(error); }
+  });
+
+  authed.post("/links/preview", async (req: AuthedRequest, res, next) => {
+    try { res.json(await previewLink(String(req.body?.url ?? ""))); } catch (error) { next(error); }
+  });
+
+  authed.get("/me/drafts", async (req: AuthedRequest, res, next) => {
+    try {
+      const items = await query("SELECT id, title, body, category, anonymous, updated_at FROM post_drafts WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 20", [req.auth!.userId]);
+      res.json({ items });
+    } catch (error) { next(error); }
+  });
+
+  authed.post("/me/drafts", async (req: AuthedRequest, res, next) => {
+    try {
+      const id = crypto.randomUUID();
+      await query(
+        "INSERT INTO post_drafts (id, user_id, title, body, category, anonymous) VALUES ($1,$2,$3,$4,$5,$6)",
+        [id, req.auth!.userId, String(req.body?.title ?? "").slice(0, 120), String(req.body?.body ?? "").slice(0, 5000), req.body?.category ?? null, req.body?.anonymous === true],
+      );
+      res.status(201).json({ id });
+    } catch (error) { next(error); }
+  });
+
+  authed.delete("/me/drafts/:id", async (req: AuthedRequest, res, next) => {
+    try {
+      await exec("DELETE FROM post_drafts WHERE id = $1 AND user_id = $2", [req.params.id, req.auth!.userId]);
+      res.sendStatus(204);
+    } catch (error) { next(error); }
+  });
+
+  authed.get("/me/topics", async (req: AuthedRequest, res, next) => {
+    try {
+      const rows = await query<{ category: string }>("SELECT category FROM topic_follows WHERE user_id = $1 ORDER BY category", [req.auth!.userId]);
+      res.json({ items: rows.map((row) => camelEnum(row.category)) });
+    } catch (error) { next(error); }
+  });
+
+  authed.put("/me/topics/:category", async (req: AuthedRequest, res, next) => {
+    try {
+      const category = parseEnum(req.params.category, categories, "invalid_category");
+      await query("INSERT INTO topic_follows (user_id, category) VALUES ($1, $2) ON CONFLICT DO NOTHING", [req.auth!.userId, category]);
+      res.sendStatus(204);
+    } catch (error) { next(error); }
+  });
+
+  authed.delete("/me/topics/:category", async (req: AuthedRequest, res, next) => {
+    try {
+      const category = parseEnum(req.params.category, categories, "invalid_category");
+      await exec("DELETE FROM topic_follows WHERE user_id = $1 AND category = $2", [req.auth!.userId, category]);
+      res.sendStatus(204);
+    } catch (error) { next(error); }
+  });
+
+  authed.get("/polls/formats", async (_req, res, next) => {
+    try { res.json({ items: POLL_FORMATS }); } catch (error) { next(error); }
+  });
+
+  authed.get("/polls/flags", async (_req, res, next) => {
+    try { res.json({ items: await query<{ key: string; enabled: boolean; note: string | null }>("SELECT key, enabled, note FROM poll_feature_flags ORDER BY key") }); } catch (error) { next(error); }
+  });
+
+  authed.get("/polls/categories", async (_req, res, next) => {
+    try {
+      const rows = await query<{ slug: string; name: string; description: string | null }>("SELECT slug, name, description FROM poll_categories WHERE active = true ORDER BY display_order");
+      res.json({ items: rows });
+    } catch (error) { next(error); }
+  });
+
+  authed.post("/polls", async (req: AuthedRequest, res, next) => {
+    try {
+      limit(`poll:${req.auth!.userId}`, 5);
+      const id = await insertConfiguredPoll(req.auth!.userId, req.body ?? {}, false);
+      res.status(201).json({ id });
+    } catch (error) { next(error); }
+  });
+
   authed.get("/polls", async (req: AuthedRequest, res, next) => {
-    try { res.json({ items: await listPolls(req.auth!.userId), nextCursor: null }); } catch (error) { next(error); }
+    try {
+      res.json({ items: await listPolls(req.auth!.userId, {
+        language: typeof req.query.lang === "string" ? req.query.lang : undefined,
+        q: typeof req.query.q === "string" ? req.query.q : undefined,
+        scope: typeof req.query.scope === "string" ? req.query.scope : undefined,
+        status: typeof req.query.status === "string" ? req.query.status : undefined,
+        category: typeof req.query.category === "string" ? req.query.category : undefined,
+      }), nextCursor: null });
+    } catch (error) { next(error); }
   });
 
   authed.post("/polls/:id/votes", async (req: AuthedRequest, res, next) => {
     try {
       const poll = await one<{ id: string; status: string; closes_at: Date }>("SELECT id, status, closes_at FROM polls WHERE id = $1", [req.params.id]);
       if (!poll || poll.status !== "Open" || poll.closes_at <= new Date()) throw new ApiError(409, "Poll closed", "This poll is not open.", "poll_closed");
-      const option = await one("SELECT id FROM poll_options WHERE id = $1 AND poll_id = $2", [req.body?.optionId, req.params.id]);
-      if (!option) throw new ApiError(400, "Invalid option", "Choose one of the poll options.", "invalid_option");
+      await assertPollEligibility(req.auth!.userId, req.params.id);
+      const answers = Array.isArray(req.body?.answers) ? req.body.answers as PollAnswer[] : null;
+      if (!answers) {
+        const option = await one("SELECT id FROM poll_options WHERE id = $1 AND poll_id = $2", [req.body?.optionId, req.params.id]);
+        if (!option) throw new ApiError(400, "Invalid option", "Choose one of the poll options.", "invalid_option");
+      }
       try {
         await query("INSERT INTO poll_eligibilities (id, poll_id, user_id, voted_at) VALUES ($1, $2, $3, now())", [crypto.randomUUID(), req.params.id, req.auth!.userId]);
       } catch (error) {
@@ -1234,7 +1429,20 @@ export function createApp(): express.Express {
         if (code === "23505") throw new ApiError(409, "Already voted", "You already voted in this poll.", "duplicate_vote");
         throw error;
       }
-      await query("INSERT INTO poll_ballots (id, poll_id, option_id, cast_on) VALUES ($1, $2, $3, CURRENT_DATE)", [crypto.randomUUID(), req.params.id, req.body?.optionId]);
+      const configured = await one<{ config: PollConfig | null; format: string | null }>("SELECT config, format FROM polls WHERE id = $1", [req.params.id]);
+      if (configured?.config && configured.format && configured.format !== "SINGLE_CHOICE" && Object.keys(configured.config).length > 0 && configured.config.schemaVersion === 1) {
+        const cleaned = validateAnswers(configured.config, answers ?? []);
+        for (const answer of cleaned) {
+          await query("INSERT INTO poll_answers (id, poll_id, question_key, payload, cast_on) VALUES ($1, $2, $3, $4::jsonb, CURRENT_DATE)", [crypto.randomUUID(), req.params.id, answer.questionKey, JSON.stringify(answer)]);
+        }
+      } else if (answers && configured?.config?.schemaVersion === 1) {
+        const cleaned = validateAnswers(configured.config, answers);
+        for (const answer of cleaned) {
+          await query("INSERT INTO poll_answers (id, poll_id, question_key, payload, cast_on) VALUES ($1, $2, $3, $4::jsonb, CURRENT_DATE)", [crypto.randomUUID(), req.params.id, answer.questionKey, JSON.stringify(answer)]);
+        }
+      } else {
+        await query("INSERT INTO poll_ballots (id, poll_id, option_id, cast_on) VALUES ($1, $2, $3, CURRENT_DATE)", [crypto.randomUUID(), req.params.id, req.body?.optionId]);
+      }
       res.sendStatus(204);
     } catch (error) { next(error); }
   });
@@ -2062,6 +2270,9 @@ export function createApp(): express.Express {
   });
 
   attachCommunityRoutes(app, authed, admin);
+  attachPollPlatform(authed, admin, requireRole(["Moderator"]));
+  admin.use("/news", requireRole(["Administrator"]));
+  attachNewsRoutes(admin);
 
   const legalDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "legal");
   const legalFiles: Record<string, string> = {
@@ -2119,6 +2330,37 @@ export function createApp(): express.Express {
     } catch (error) { next(error); }
   });
 
+  app.get("/api/v1/public/polls/:id", async (req, res, next) => {
+    try {
+      const poll = await one<{ id: string; question: string; format: string; status: string; min_cohort: number; closes_at: Date }>("SELECT id, question, format, status, min_cohort, closes_at FROM polls WHERE id = $1 AND status <> 'Archived'", [req.params.id]);
+      if (!poll) throw new ApiError(404, "Not found", "That poll was not found.", "not_found");
+      const answers = await one<{ count: string }>("SELECT count(*)::text AS count FROM poll_answers WHERE poll_id = $1 AND question_key = 'q1'", [poll.id]);
+      const count = Number(answers?.count ?? 0);
+      const visible = poll.status === "Closed" && count >= poll.min_cohort;
+      res.json({
+        id: poll.id,
+        question: poll.question,
+        format: poll.format,
+        status: poll.status,
+        closesAt: poll.closes_at,
+        responses: visible ? count : null,
+        disclaimer: "These results reflect participation on Employee Voice India and do not necessarily represent the opinions of the general population. They are not official election results.",
+      });
+    } catch (error) { next(error); }
+  });
+
+  app.get("/api/v1/public/polls", async (_req, res, next) => {
+    try {
+      const rows = await query<{ id: string; question: string; format: string; status: string; closes_at: Date }>(
+        "SELECT id, question, format, status, closes_at FROM polls WHERE status = 'Open' ORDER BY sequence DESC LIMIT 20",
+      );
+      res.json({
+        disclaimer: "These results reflect participation on Employee Voice India and do not necessarily represent the opinions of the general population. They are not official election results.",
+        items: rows.map((row) => ({ id: row.id, question: row.question, format: row.format, status: row.status, closesAt: row.closes_at })),
+      });
+    } catch (error) { next(error); }
+  });
+
   app.use("/api/v1", authed);
   app.use("/api/v1/admin", admin);
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
@@ -2129,22 +2371,110 @@ export function createApp(): express.Express {
   return app;
 }
 
-interface PostRow { id: string; author_id: string; display_name: string; category: string; title: string; body: string; created_at: Date; edited_at: Date | null; support_count: string; comment_count: string }
+function savePostImage(postId: string, data: string): string | null {
+  if (!data) return null;
+  const bytes = Buffer.from(data, "base64");
+  const jpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8;
+  const png = bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50;
+  const signature = bytes.length > 6 ? bytes.subarray(0, 6).toString() : "";
+  const gif = signature === "GIF89a" || signature === "GIF87a";
+  if ((!jpeg && !png && !gif) || bytes.length > 1_500_000) throw new ApiError(400, "Invalid image", "Choose a JPEG, PNG, or GIF under 1.5 MB.", "invalid_image");
+  const ext = jpeg ? "jpg" : png ? "png" : "gif";
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public", "post-images");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${postId}.${ext}`), bytes);
+  return `/post-images/${postId}.${ext}`;
+}
 
-function toPost(row: PostRow) {
-  return { id: row.id, authorId: row.author_id, authorDisplayName: row.display_name, category: camelEnum(row.category), title: row.title, body: row.body, createdAt: row.created_at, editedAt: row.edited_at, supportCount: Number(row.support_count), commentCount: Number(row.comment_count), viewerSupported: false, isOwn: false };
+async function previewLink(value: string): Promise<{ url: string; title: string; domain: string } | null> {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const url = safePublicUrl(trimmed);
+  const response = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: "follow", headers: { Accept: "text/html" } });
+  if (!response.ok) throw new ApiError(400, "Link preview failed", "That page could not be read.", "link_preview_failed");
+  const html = (await response.text()).slice(0, 200_000);
+  const title = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1]
+    ?? html.match(/<title>([^<]+)<\/title>/i)?.[1]
+    ?? url.hostname;
+  return { url: url.toString(), title: title.replace(/\s+/g, " ").trim().slice(0, 180), domain: url.hostname };
+}
+
+async function notifyMentions(postId: string, authorId: string, body: string): Promise<void> {
+  const names = [...body.matchAll(/@([A-Za-z][A-Za-z0-9 .]{1,40})/g)].map((match) => match[1].trim()).slice(0, 20);
+  for (const name of names) {
+    const person = await one<{ user_id: string }>(
+      `SELECT user_id FROM employee_profiles
+       WHERE lower(display_name) = lower($1)
+         AND user_id <> $2
+         AND user_id NOT IN (SELECT blocked_user_id FROM user_blocks WHERE blocker_id = $2)
+       LIMIT 1`,
+      [name, authorId],
+    );
+    if (!person) continue;
+    await query(
+      "INSERT INTO notifications (id, user_id, type, title, body, created_at) VALUES ($1, $2, 'Mention', 'You were mentioned', 'Someone mentioned you in a post.', now())",
+      [crypto.randomUUID(), person.user_id],
+    );
+  }
+}
+
+export async function publishScheduledPosts(): Promise<number> {
+  return exec("UPDATE posts SET status = 'Published', updated_at = now() WHERE status = 'Scheduled' AND scheduled_at <= now()");
+}
+
+function postHeading(title: string, body: string): string {
+  const explicit = title.trim();
+  if (explicit.length >= 3) return explicit.slice(0, 120);
+  const line = body.trim().split(/\n/).find((part) => part.trim().length >= 3) ?? "";
+  const derived = line.trim().slice(0, 80);
+  if (derived.length < 3) throw new ApiError(400, "Invalid post", "Write at least a short post.", "invalid_post");
+  return derived;
+}
+
+interface PostRow { id: string; author_id: string; display_name: string; photo_url?: string | null; category: string; title: string; body: string; anonymous?: boolean; audience?: string; comments_enabled?: boolean; content_warning?: string | null; image_url?: string | null; link_url?: string | null; link_title?: string | null; link_domain?: string | null; post_kind?: string; created_at: Date; edited_at: Date | null; support_count: string; comment_count: string; viewer_supported?: boolean; viewer_saved?: boolean }
+
+function toPost(row: PostRow, viewerId?: string) {
+  const anonymous = row.anonymous === true;
+  const own = viewerId ? row.author_id === viewerId : false;
+  return {
+    id: row.id,
+    authorId: anonymous ? null : row.author_id,
+    authorDisplayName: anonymous ? "Anonymous employee" : row.display_name,
+    authorPhotoUrl: anonymous ? null : row.photo_url ?? null,
+    anonymous,
+    audience: row.audience ?? "members",
+    commentsEnabled: row.comments_enabled !== false,
+    contentWarning: row.content_warning ?? null,
+    imageUrl: row.image_url ?? null,
+    linkUrl: row.link_url ?? null,
+    linkTitle: row.link_title ?? null,
+    linkDomain: row.link_domain ?? null,
+    kind: row.post_kind ?? "post",
+    category: camelEnum(row.category),
+    title: row.title,
+    body: row.body,
+    createdAt: row.created_at,
+    editedAt: row.edited_at,
+    supportCount: Number(row.support_count),
+    commentCount: Number(row.comment_count),
+    viewerSupported: row.viewer_supported === true,
+    viewerSaved: row.viewer_saved === true,
+    isOwn: own,
+  };
 }
 
 async function loadPost(id: string, viewerId: string) {
   const row = await one<PostRow>(
-    `SELECT p.id, p.author_id, pr.display_name, p.category, p.title, p.body, p.created_at, p.edited_at,
+    `SELECT p.id, p.author_id, pr.display_name, pr.photo_url, p.category, p.title, p.body, p.anonymous, p.audience, p.comments_enabled, p.content_warning, p.image_url, p.link_url, p.link_title, p.link_domain, p.post_kind, p.created_at, p.edited_at,
             (SELECT count(*) FROM reactions r WHERE r.target_type = 'Post' AND r.target_id = p.id) AS support_count,
-            (SELECT count(*) FROM comments c WHERE c.post_id = p.id AND c.status = 'Published') AS comment_count
+            (SELECT count(*) FROM comments c WHERE c.post_id = p.id AND c.status = 'Published') AS comment_count,
+            EXISTS (SELECT 1 FROM reactions r WHERE r.target_type = 'Post' AND r.target_id = p.id AND r.user_id = $2) AS viewer_supported,
+            EXISTS (SELECT 1 FROM saved_posts s WHERE s.post_id = p.id AND s.user_id = $2) AS viewer_saved
      FROM posts p JOIN employee_profiles pr ON pr.user_id = p.author_id WHERE p.id = $1 AND p.status = 'Published'`,
-    [id],
+    [id, viewerId],
   );
   if (!row) throw new ApiError(404, "Not found", "That post was not found.", "not_found");
-  return { ...toPost(row), isOwn: row.author_id === viewerId };
+  return toPost(row, viewerId);
 }
 
 async function currentVerification(userId: string) {
@@ -2167,23 +2497,63 @@ async function preferences(userId: string) {
   return { repliesEnabled: row?.replies_enabled === true, announcementsEnabled: row?.announcements_enabled === true, pollDeadlinesEnabled: row?.poll_deadlines_enabled === true };
 }
 
-async function listPolls(userId: string) {
-  const polls = await query<{ id: string; question: string; status: string; closes_at: Date; min_cohort: number }>("SELECT id, question, status, closes_at, min_cohort FROM polls ORDER BY sequence DESC LIMIT 20");
+async function listPolls(userId: string, filter: { language?: string; q?: string; scope?: string; status?: string; category?: string } = {}) {
+  const language = filter.language;
+  const clauses = ["p.status <> 'Archived'"];
+  const params: unknown[] = [];
+  if (filter.q) {
+    params.push(`%${filter.q.slice(0, 80)}%`);
+    clauses.push(`p.question ILIKE $${params.length}`);
+  }
+  if (filter.status) {
+    params.push(filter.status);
+    clauses.push(`p.status = $${params.length}`);
+  }
+  if (filter.scope === "employees") clauses.push(`p.audience = 'verified'`);
+  if (filter.scope === "state") {
+    params.push(userId);
+    clauses.push(`p.state_lgd_code = (SELECT state_lgd_code FROM employee_profiles WHERE user_id = $${params.length})`);
+  }
+  if (filter.category) {
+    params.push(filter.category);
+    clauses.push(`p.category_slug = $${params.length}`);
+  }
+  const polls = await query<{
+    id: string; question: string; status: string; closes_at: Date; min_cohort: number;
+    format: string; config: PollConfig; category_slug: string | null; audience: string; result_visibility: string; result_cache: unknown;
+    created_at: Date; featured: boolean; author_name: string | null;
+  }>(`SELECT p.id, p.question, p.status, p.closes_at, p.min_cohort, p.format, p.config, p.category_slug, p.audience, p.result_visibility, p.result_cache, p.created_at, p.featured,
+             (SELECT display_name FROM employee_profiles WHERE user_id = p.author_id) AS author_name
+      FROM polls p WHERE ${clauses.join(" AND ")}
+      ORDER BY p.featured DESC, p.sequence DESC LIMIT 30`, params);
   const items = [];
   for (const poll of polls) {
     const options = await query<{ id: string; label: string }>("SELECT id, label FROM poll_options WHERE poll_id = $1 ORDER BY sort_order", [poll.id]);
     const ballots = await one<{ count: string }>("SELECT count(*)::text AS count FROM poll_ballots WHERE poll_id = $1", [poll.id]);
-    const count = Number(ballots?.count ?? 0);
-    const visible = pollResultsVisible(poll.status, count, poll.min_cohort);
+    const answers = await one<{ count: string }>("SELECT count(*)::text AS count FROM poll_answers WHERE poll_id = $1 AND question_key = 'q1'", [poll.id]);
+    const answerRows = await query<{ payload: PollAnswer }>("SELECT payload FROM poll_answers WHERE poll_id = $1", [poll.id]);
+    const count = Math.max(Number(ballots?.count ?? 0), Number(answers?.count ?? 0));
     const voted = await one("SELECT id FROM poll_eligibilities WHERE poll_id = $1 AND user_id = $2", [poll.id, userId]);
+    const closedRule = pollResultsVisible(poll.status, count, poll.min_cohort);
+    const visible = poll.result_visibility === "admin_only" ? false : poll.result_visibility === "after_vote" ? Boolean(voted) || closedRule : closedRule;
+    const configured = poll.config?.schemaVersion === 1 ? applyLanguage(poll.config, language) : null;
     items.push({
       id: poll.id,
       question: poll.question,
       status: camelEnum(poll.status),
       closesAt: poll.closes_at,
+      format: poll.format ?? "SINGLE_CHOICE",
+      categorySlug: poll.category_slug,
+      audience: poll.audience ?? "members",
+      featured: poll.featured === true,
+      authorName: poll.author_name ?? "Member",
+      createdAt: poll.created_at,
+      participants: visible ? count : null,
+      config: configured,
       viewerHasVoted: Boolean(voted),
       resultsVisible: visible,
       resultsNote: visible ? "Aggregated counts only. This is not cryptographic anonymity." : "Results stay hidden until the poll closes and at least 5 people have voted.",
+      results: visible && configured ? configured.questions.map((question) => ({ questionId: question.id, ...aggregateQuestion(question, answerRows.map((row) => row.payload)) })) : null,
       options: await Promise.all(options.map(async (option) => {
         const votes = visible ? await one<{ count: string }>("SELECT count(*)::text AS count FROM poll_ballots WHERE option_id = $1", [option.id]) : null;
         return { id: option.id, label: option.label, votes: votes ? Number(votes.count) : null };

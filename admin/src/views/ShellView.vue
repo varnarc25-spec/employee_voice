@@ -64,6 +64,7 @@ const groups = computed<NavGroup[]>(() => {
         { to: "/appeals", label: "Appeals", show: session.isModerator },
         { to: "/polls", label: "Polls", show: session.isModerator },
         { to: "/announcements", label: "Announcements", show: session.isAdmin },
+        { to: "/news", label: "News desk", show: session.isAdmin },
       ],
     },
     {

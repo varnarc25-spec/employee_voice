@@ -1821,3 +1821,250 @@ CREATE TABLE IF NOT EXISTS civic_import_jobs (
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT civic_import_jobs_status_check CHECK (status IN ('draft', 'extracted', 'needs_review', 'published', 'rejected', 'failed'))
 );
+
+CREATE TABLE IF NOT EXISTS news_sources (
+  id uuid PRIMARY KEY,
+  name text NOT NULL,
+  source_type text NOT NULL,
+  feed_url text NOT NULL UNIQUE,
+  website text,
+  language text NOT NULL DEFAULT 'en',
+  default_category text NOT NULL,
+  relevance text NOT NULL DEFAULT 'national',
+  fetch_minutes integer NOT NULL DEFAULT 360,
+  daily_limit integer NOT NULL DEFAULT 20,
+  enabled boolean NOT NULL DEFAULT true,
+  trust_level text NOT NULL DEFAULT 'official',
+  usage_note text NOT NULL,
+  publish_mode text NOT NULL DEFAULT 'manual',
+  etag text,
+  last_modified text,
+  last_fetched_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT news_sources_mode_check CHECK (publish_mode IN ('manual', 'automatic', 'discovery')),
+  CONSTRAINT news_sources_type_check CHECK (source_type IN ('rss', 'gdelt', 'json'))
+);
+
+CREATE TABLE IF NOT EXISTS news_articles (
+  id uuid PRIMARY KEY,
+  source_id uuid NOT NULL REFERENCES news_sources (id),
+  external_id text,
+  headline text NOT NULL,
+  summary text,
+  original_url text NOT NULL,
+  canonical_url text NOT NULL,
+  url_hash text NOT NULL UNIQUE,
+  publisher text NOT NULL,
+  published_at timestamptz,
+  collected_at timestamptz NOT NULL DEFAULT now(),
+  status text NOT NULL DEFAULT 'pending_review',
+  category text NOT NULL,
+  post_id uuid,
+  CONSTRAINT news_articles_status_check CHECK (status IN ('pending_review', 'published', 'rejected', 'duplicate', 'failed'))
+);
+CREATE INDEX IF NOT EXISTS ix_news_articles_status ON news_articles (status, collected_at DESC);
+
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS anonymous boolean NOT NULL DEFAULT false;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS audience varchar(32) NOT NULL DEFAULT 'members';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_enabled boolean NOT NULL DEFAULT true;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS content_warning varchar(80);
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS state_lgd_code integer REFERENCES lgd_states (lgd_code);
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_url varchar(200);
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS link_url varchar(500);
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS link_title varchar(180);
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS link_domain varchar(120);
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS post_kind varchar(32) NOT NULL DEFAULT 'post';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS scheduled_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS post_drafts (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  title varchar(120) NOT NULL DEFAULT '',
+  body varchar(5000) NOT NULL DEFAULT '',
+  category varchar(32),
+  anonymous boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_post_drafts_user ON post_drafts (user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS topic_follows (
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  category varchar(32) NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, category)
+);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code varchar(12);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_users_referral_code ON users (referral_code) WHERE referral_code IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS referrals (
+  id uuid PRIMARY KEY,
+  referrer_id uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  referral_id varchar(16) NOT NULL,
+  code varchar(12) NOT NULL,
+  invitee_label varchar(40) NOT NULL,
+  invitee_phone varchar(16),
+  referred_user_id uuid REFERENCES users (id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  joined_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_referrals_referral_id ON referrals (referral_id);
+CREATE INDEX IF NOT EXISTS ix_referrals_referrer ON referrals (referrer_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_referrals_referred_user ON referrals (referred_user_id) WHERE referred_user_id IS NOT NULL;
+
+ALTER TABLE polls ADD COLUMN IF NOT EXISTS format text NOT NULL DEFAULT 'SINGLE_CHOICE';
+ALTER TABLE polls ADD COLUMN IF NOT EXISTS config jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE polls ADD COLUMN IF NOT EXISTS category_slug text;
+ALTER TABLE polls ADD COLUMN IF NOT EXISTS audience text NOT NULL DEFAULT 'members';
+ALTER TABLE polls ADD COLUMN IF NOT EXISTS state_lgd_code integer REFERENCES lgd_states (lgd_code);
+ALTER TABLE polls ADD COLUMN IF NOT EXISTS result_visibility text NOT NULL DEFAULT 'after_close';
+ALTER TABLE polls ADD COLUMN IF NOT EXISTS privacy_mode text NOT NULL DEFAULT 'separated';
+
+CREATE TABLE IF NOT EXISTS poll_categories (
+  slug text PRIMARY KEY,
+  name text NOT NULL,
+  description text,
+  display_order integer NOT NULL,
+  active boolean NOT NULL DEFAULT true
+);
+
+INSERT INTO poll_categories (slug, name, description, display_order) VALUES
+  ('income-tax', 'Income Tax', 'Tax rules and filing', 10),
+  ('salary', 'Salary', 'Pay and compensation', 20),
+  ('employee-rights', 'Employee Rights', 'Workplace rights', 30),
+  ('government-policies', 'Government Policies', 'Public policy', 40),
+  ('politics', 'Politics', 'Civic and political opinion', 50),
+  ('government-schemes', 'Government Schemes', 'Scheme feedback', 60),
+  ('working-hours', 'Working Hours', 'Hours and overtime', 70),
+  ('job-security', 'Job Security', 'Employment continuity', 80),
+  ('workplace-culture', 'Workplace Culture', 'How work feels', 90),
+  ('employee-benefits', 'Employee Benefits', 'Benefits and insurance', 100),
+  ('other', 'Other', 'Anything else', 900)
+ON CONFLICT (slug) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS poll_answers (
+  id uuid PRIMARY KEY,
+  poll_id uuid NOT NULL REFERENCES polls (id) ON DELETE RESTRICT,
+  question_key text NOT NULL,
+  payload jsonb NOT NULL,
+  cast_on date NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_poll_answers_poll ON poll_answers (poll_id, question_key);
+
+ALTER TABLE polls ADD COLUMN IF NOT EXISTS publish_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS poll_templates (
+  id uuid PRIMARY KEY,
+  name text NOT NULL,
+  format text NOT NULL,
+  question text NOT NULL,
+  options text[] NOT NULL DEFAULT '{}',
+  active boolean NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS poll_question_bank (
+  id uuid PRIMARY KEY,
+  text text NOT NULL,
+  format text NOT NULL,
+  options text[] NOT NULL DEFAULT '{}',
+  category_slug text,
+  active boolean NOT NULL DEFAULT true
+);
+
+INSERT INTO poll_categories (slug, name, description, display_order) VALUES
+  ('provident-fund', 'Provident Fund', 'PF contributions', 110),
+  ('pension', 'Pension', 'Pension and retirement', 120),
+  ('healthcare', 'Healthcare', 'Health services', 130),
+  ('education', 'Education', 'Education services', 140),
+  ('economy', 'Economy', 'Economic conditions', 150),
+  ('inflation', 'Inflation', 'Prices and inflation', 160),
+  ('cost-of-living', 'Cost of Living', 'Household costs', 170),
+  ('infrastructure', 'Infrastructure', 'Roads, power, and water', 180),
+  ('transportation', 'Transportation', 'Public transport', 190),
+  ('state-development', 'State Development', 'State programmes', 200),
+  ('public-services', 'Public Services', 'Service delivery', 210),
+  ('social-issues', 'Social Issues', 'Social questions', 220),
+  ('elections', 'Elections', 'Platform opinion, not official results', 230),
+  ('environment', 'Environment', 'Environment', 240),
+  ('technology', 'Technology', 'Workplace technology', 250),
+  ('employment-opportunities', 'Employment Opportunities', 'Jobs and hiring', 260),
+  ('labour-laws', 'Labour Laws', 'Labour rules', 270),
+  ('housing', 'Housing', 'Housing', 280),
+  ('agriculture', 'Agriculture', 'Agriculture', 290)
+ON CONFLICT (slug) DO NOTHING;
+
+ALTER TABLE polls ADD COLUMN IF NOT EXISTS featured boolean NOT NULL DEFAULT false;
+ALTER TABLE polls ADD COLUMN IF NOT EXISTS result_cache jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE polls ADD COLUMN IF NOT EXISTS review_note text;
+
+CREATE TABLE IF NOT EXISTS poll_bookmarks (
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  poll_id uuid NOT NULL REFERENCES polls (id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, poll_id)
+);
+
+CREATE TABLE IF NOT EXISTS poll_comments (
+  id uuid PRIMARY KEY,
+  poll_id uuid NOT NULL REFERENCES polls (id) ON DELETE RESTRICT,
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  body varchar(500) NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS poll_response_drafts (
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  poll_id uuid NOT NULL REFERENCES polls (id) ON DELETE RESTRICT,
+  payload jsonb NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, poll_id)
+);
+
+CREATE TABLE IF NOT EXISTS poll_status_history (
+  id uuid PRIMARY KEY,
+  poll_id uuid NOT NULL REFERENCES polls (id) ON DELETE RESTRICT,
+  actor_id uuid REFERENCES users (id) ON DELETE RESTRICT,
+  from_status text,
+  to_status text NOT NULL,
+  note text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS poll_feature_flags (
+  key text PRIMARY KEY,
+  enabled boolean NOT NULL DEFAULT false,
+  note text
+);
+
+INSERT INTO poll_feature_flags (key, enabled, note) VALUES
+  ('community_polls', true, 'Members can publish standard formats'),
+  ('branching', true, 'Show a question only after an earlier option'),
+  ('geographic_participation', true, 'State participation counts with a minimum of 5'),
+  ('live_results', false, 'Results refresh when the poll list is loaded'),
+  ('survey_drafts', true, 'A member can save an unfinished survey on this account'),
+  ('reports', true, 'Aggregate CSV and JSON exports'),
+  ('multilingual', true, 'Optional reviewed translations, starting with Hindi'),
+  ('scheme_links', false, 'Scheme references are not attached yet'),
+  ('election_links', false, 'Election references are not attached yet'),
+  ('ai_summaries', false, 'No AI summaries')
+ON CONFLICT (key) DO NOTHING;
+
+INSERT INTO poll_templates (id, name, format, question, options) VALUES
+  ('11111111-1111-4111-8111-111111111111', 'Employee satisfaction', 'STAR_RATING', 'How satisfied are you with your current workplace?', '{}'),
+  ('22222222-2222-4222-8222-222222222222', 'Working hours', 'SINGLE_CHOICE', 'How do your working hours feel this month?', ARRAY['Too long', 'About right', 'Too short']),
+  ('33333333-3333-4333-8333-333333333333', 'Public service feedback', 'SUPPORT_OPPOSE', 'How do you view this public service?', ARRAY['Support', 'Oppose', 'Neutral']),
+  ('44444444-4444-4444-8444-444444444444', 'Salary satisfaction', 'STAR_RATING', 'How satisfied are you with your current pay?', '{}'),
+  ('55555555-5555-4555-8555-555555555555', 'Work-life balance', 'LIKERT', 'I can keep a reasonable balance between work and personal time.', '{}'),
+  ('66666666-6666-4666-8666-666666666666', 'Job security', 'SINGLE_CHOICE', 'How secure does your job feel this year?', ARRAY['Secure', 'Unsure', 'Insecure']),
+  ('77777777-7777-4777-8777-777777777777', 'Cost of living', 'NUMERICAL_SCALE', 'How hard is it to cover monthly expenses?', '{}')
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS news_fetch_logs (
+  id uuid PRIMARY KEY,
+  source_id uuid REFERENCES news_sources (id),
+  started_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz,
+  status text NOT NULL,
+  detail text,
+  inserted_count integer NOT NULL DEFAULT 0
+);

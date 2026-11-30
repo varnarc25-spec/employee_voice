@@ -1,6 +1,11 @@
+import "dart:convert";
+import "dart:io";
+
 import "package:flutter/material.dart";
 import "package:go_router/go_router.dart";
+import "package:image_picker/image_picker.dart";
 
+import "selfie_screen.dart";
 import "../core/app_theme.dart";
 import "../core/rules.dart";
 import "../core/widgets.dart";
@@ -65,6 +70,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String _bio = "";
   String _language = "en";
   String? _photoUrl;
+  int _photoVersion = 0;
   String? _createdAt;
   String _experience = "unspecified";
   String _industry = "unspecified";
@@ -468,8 +474,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               CircleAvatar(
                 radius: 28,
                 backgroundColor: colors.elevated,
-                backgroundImage: _photoUrl == null ? null : NetworkImage(_photoUrl!),
-                child: _photoUrl == null ? Text(_initials(), style: TextStyle(color: colors.accent, fontWeight: FontWeight.w700)) : null,
+                backgroundImage: _photoImage(),
+                child: _photoImage() == null ? Text(_initials(), style: TextStyle(color: colors.accent, fontWeight: FontWeight.w700)) : null,
               ),
               Positioned(
                 right: 0,
@@ -939,9 +945,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           icon: Icons.account_circle_outlined,
           child: Column(
             children: [
+              _link(colors, "Bookmarks", () => context.go("/feed?scope=saved")),
+              _link(colors, "My posts", () => context.go("/feed?scope=mine")),
               _row(colors, "Joined", _createdAt == null ? "Not available" : _createdAt!.split("T").first),
               _row(colors, "Email", _email == null || _email!.isEmpty ? "Not on file" : _email!),
               _row(colors, "Mobile", _maskPhone(_phone)),
+              _link(colors, "Refer / share the app", () => context.push("/referrals")),
             ],
           ),
         ),
@@ -1143,55 +1152,69 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(message, textAlign: TextAlign.center, style: TextStyle(color: colors.secondary))));
   }
 
+  ImageProvider? _photoImage() {
+    final url = _photoUrl;
+    if (url == null || url.isEmpty) return null;
+    final absolute = url.startsWith("http") ? url : "${AppScope.of(context).client.baseUrl}$url";
+    final separator = absolute.contains("?") ? "&" : "?";
+    return NetworkImage("$absolute${separator}v=$_photoVersion");
+  }
+
   Future<void> _editPhoto() async {
-    final url = TextEditingController(text: _photoUrl ?? "");
-    final saved = await showModalBottomSheet<bool>(
+    final choice = await showModalBottomSheet<String>(
       context: context,
-      isScrollControlled: true,
       builder: (context) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text("Profile photo", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 8),
-              const Text("Paste an https image address. This does not change your name, bio, or location."),
-              const SizedBox(height: 12),
-              TextField(controller: url, decoration: const InputDecoration(labelText: "Image URL", border: OutlineInputBorder())),
-              const SizedBox(height: 12),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text("Save photo")),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text("Take a selfie"),
+                onTap: () => Navigator.pop(context, "camera"),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text("Choose from gallery"),
+                onTap: () => Navigator.pop(context, "gallery"),
+              ),
               if (_photoUrl != null)
-                TextButton(
-                  onPressed: () {
-                    url.clear();
-                    Navigator.pop(context, true);
-                  },
-                  child: const Text("Remove photo"),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline),
+                  title: const Text("Remove photo"),
+                  onTap: () => Navigator.pop(context, "remove"),
                 ),
             ],
           ),
         );
       },
     );
-    final next = url.text.trim();
-    url.dispose();
-    if (saved != true) return;
-    if (next.isNotEmpty && !next.startsWith("https://")) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Use an https image address.")));
-      return;
-    }
-    final previous = _photoUrl;
-    _photoUrl = next.isEmpty ? null : next;
+    if (choice == null || !mounted) return;
+    final state = AppScope.of(context);
     try {
-      await _saveProfile();
+      if (choice == "remove") {
+        await state.client.delete("/api/v1/me/photo", bearer: state.access);
+        if (mounted) setState(() => _photoUrl = null);
+        return;
+      }
+      String? path;
+      if (choice == "camera") {
+        path = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const SelfieScreen()));
+      } else {
+        final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1024, maxHeight: 1024, imageQuality: 70);
+        path = file?.path;
+      }
+      if (path == null || !mounted) return;
+      final bytes = await File(path).readAsBytes();
+      final saved = await state.client.post("/api/v1/me/photo", {"data": base64Encode(bytes)}, bearer: state.access);
       if (mounted) {
-        setState(() {});
+        setState(() {
+          _photoUrl = saved["photoUrl"] as String?;
+          _photoVersion += 1;
+        });
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Profile photo saved.")));
       }
     } catch (error) {
-      _photoUrl = previous;
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
     }
   }
