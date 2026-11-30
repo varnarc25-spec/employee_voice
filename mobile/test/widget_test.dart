@@ -1,7 +1,6 @@
 import "package:employee_voice/core/api_client.dart";
 import "package:employee_voice/core/app_state.dart";
 import "package:employee_voice/main.dart";
-import "package:flutter/material.dart";
 import "package:flutter_test/flutter_test.dart";
 
 void main() {

@@ -452,41 +452,43 @@ class _ComposerScreenState extends State<ComposerScreen> {
                         IconButton(
                           tooltip: "More",
                           onPressed: () async {
+                            final host = context;
                             final choice = await showModalBottomSheet<String>(
-                              context: context,
+                              context: host,
                               showDragHandle: true,
-                              builder: (context) => Column(
+                              builder: (sheetContext) => Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  ListTile(title: const Text("Question"), onTap: () => Navigator.pop(context, "question")),
-                                  ListTile(title: const Text("Discussion"), onTap: () => Navigator.pop(context, "discussion")),
-                                  ListTile(title: const Text("Followers only"), onTap: () => Navigator.pop(context, "followers")),
-                                  ListTile(title: const Text("Turn replies off"), onTap: () => Navigator.pop(context, "replies")),
-                                  ListTile(title: const Text("Sensitive workplace experience"), onTap: () => Navigator.pop(context, "warning")),
-                                  ListTile(title: const Text("Publish in one hour"), onTap: () => Navigator.pop(context, "schedule")),
-                                  ListTile(title: const Text("Tag a state"), onTap: () => Navigator.pop(context, "state")),
+                                  ListTile(title: const Text("Question"), onTap: () => Navigator.pop(sheetContext, "question")),
+                                  ListTile(title: const Text("Discussion"), onTap: () => Navigator.pop(sheetContext, "discussion")),
+                                  ListTile(title: const Text("Followers only"), onTap: () => Navigator.pop(sheetContext, "followers")),
+                                  ListTile(title: const Text("Turn replies off"), onTap: () => Navigator.pop(sheetContext, "replies")),
+                                  ListTile(title: const Text("Sensitive workplace experience"), onTap: () => Navigator.pop(sheetContext, "warning")),
+                                  ListTile(title: const Text("Publish in one hour"), onTap: () => Navigator.pop(sheetContext, "schedule")),
+                                  ListTile(title: const Text("Tag a state"), onTap: () => Navigator.pop(sheetContext, "state")),
                                 ],
                               ),
                             );
-                            if (!mounted || choice == null) return;
+                            if (!host.mounted || choice == null) return;
                             if (choice == "state") {
-                              final access = AppScope.of(context).access;
-                              final states = await AppScope.of(context).client.get("/api/v1/locations/states", bearer: access);
-                              if (!mounted) return;
+                              final scope = AppScope.of(host);
+                              final states = await scope.client.get("/api/v1/locations/states", bearer: scope.access);
+                              if (!host.mounted) return;
                               final rows = states["items"] as List? ?? (states.values.length == 1 ? const [] : []);
                               final list = states.containsKey("items") ? rows : <dynamic>[];
                               final picked = await showModalBottomSheet<int>(
-                                context: context,
+                                context: host,
                                 showDragHandle: true,
-                                builder: (context) => ListView(
+                                builder: (sheetContext) => ListView(
                                   children: [
                                     for (final item in list)
                                       if (item is Map)
-                                        ListTile(title: Text("${item["nameEn"] ?? ""}"), onTap: () => Navigator.pop(context, item["lgdCode"] as int?)),
+                                        ListTile(title: Text("${item["nameEn"] ?? ""}"), onTap: () => Navigator.pop(sheetContext, item["lgdCode"] as int?)),
                                   ],
                                 ),
                               );
-                              if (picked != null) setState(() => _stateCode = picked);
+                              if (!host.mounted || picked == null) return;
+                              setState(() => _stateCode = picked);
                               return;
                             }
                             setState(() {
