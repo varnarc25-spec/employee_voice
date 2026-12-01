@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AppTheme } from "./app-theme";
 
 export const metadata = {
   title: "Employee Voice India",
@@ -8,7 +9,10 @@ export const metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body style={{ margin: 0, fontFamily: "Georgia, serif", background: "#F6F9FC", color: "#102B4A" }}>{children}</body>
+      <body style={{ margin: 0, fontFamily: "Georgia, serif", background: "var(--ev-bg, #F6F9FC)", color: "var(--ev-text, #102B4A)" }}>
+        <AppTheme />
+        {children}
+      </body>
     </html>
   );
 }

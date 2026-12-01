@@ -23,6 +23,7 @@ import ElectionWorkbookView from "./views/ElectionWorkbookView.vue";
 import ElectionStatesView from "./views/ElectionStatesView.vue";
 import SchemeLinksView from "./views/SchemeLinksView.vue";
 import PortalLogosView from "./views/PortalLogosView.vue";
+import AppSettingsView from "./views/AppSettingsView.vue";
 import AccessView from "./views/AccessView.vue";
 import IncomeTaxStatisticsView from "./views/IncomeTaxStatisticsView.vue";
 import IncomeTaxArticlesView from "./views/IncomeTaxArticlesView.vue";
@@ -43,6 +44,7 @@ const router = createRouter({
         { path: "locations", component: LocationsView },
         { path: "schemes", component: SchemeLinksView },
         { path: "logos", component: PortalLogosView },
+        { path: "settings", component: AppSettingsView },
         { path: "members", component: MembersView },
         { path: "elections", component: ElectionReportsView },
         { path: "elections/:id/files/:fileId", component: ElectionWorkbookView },

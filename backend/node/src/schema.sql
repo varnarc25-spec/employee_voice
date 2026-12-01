@@ -2059,6 +2059,33 @@ INSERT INTO poll_templates (id, name, format, question, options) VALUES
   ('77777777-7777-4777-8777-777777777777', 'Cost of living', 'NUMERICAL_SCALE', 'How hard is it to cover monthly expenses?', '{}')
 ON CONFLICT (id) DO NOTHING;
 
+CREATE TABLE IF NOT EXISTS app_settings (
+  id text PRIMARY KEY,
+  app_name text NOT NULL,
+  tagline text NOT NULL DEFAULT '',
+  logo_url text,
+  icon_url text,
+  primary_color text NOT NULL,
+  accent_color text NOT NULL,
+  background_color text NOT NULL,
+  surface_color text NOT NULL,
+  text_color text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO app_settings (
+  id, app_name, tagline, primary_color, accent_color, background_color, surface_color, text_color
+) VALUES (
+  'default', 'Employee Voice India', 'Workplace voice for India',
+  '#0b3d5c', '#c45c26', '#f7f9fb', '#ffffff', '#142033'
+) ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS support_email text NOT NULL DEFAULT '';
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS website_url text NOT NULL DEFAULT '';
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS subtle_color text NOT NULL DEFAULT '#5b677a';
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS muted_color text NOT NULL DEFAULT '#eef3f7';
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS border_color text NOT NULL DEFAULT '#d8dee9';
+
 CREATE TABLE IF NOT EXISTS news_fetch_logs (
   id uuid PRIMARY KEY,
   source_id uuid REFERENCES news_sources (id),

@@ -1753,6 +1753,64 @@ export function createApp(): express.Express {
 
   const logoAdmin = requireRole(["Administrator"], true);
 
+  admin.put("/app-settings", logoAdmin, async (req, res, next) => {
+    try {
+      const current = await loadAppSettings();
+      const appName = String(req.body?.appName ?? current.app_name).trim().slice(0, 80);
+      const tagline = String(req.body?.tagline ?? current.tagline).trim().slice(0, 160);
+      const supportEmail = String(req.body?.supportEmail ?? current.support_email ?? "").trim().slice(0, 160);
+      const websiteUrl = String(req.body?.websiteUrl ?? current.website_url ?? "").trim().slice(0, 300);
+      if (appName.length < 2) throw new ApiError(400, "Invalid name", "Enter an application name.", "invalid_name");
+      if (supportEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail)) throw new ApiError(400, "Invalid email", "Enter a valid support email.", "invalid_email");
+      if (websiteUrl && !/^https?:\/\//.test(websiteUrl)) throw new ApiError(400, "Invalid website", "Website must start with http:// or https://.", "invalid_website");
+      const logoUpload = saveBrandingImage(req.body?.logoDataBase64, req.body?.logoContentType, "logo");
+      const iconUpload = saveBrandingImage(req.body?.iconDataBase64, req.body?.iconContentType, "icon");
+      const logoUrl = logoUpload ?? (String(req.body?.logoUrl ?? current.logo_url ?? "").trim() || null);
+      const iconUrl = iconUpload ?? (String(req.body?.iconUrl ?? current.icon_url ?? "").trim() || null);
+      const colors = req.body?.colors ?? {};
+      const saved = {
+        appName,
+        tagline,
+        logoUrl,
+        iconUrl,
+        primary: hexColor(colors.primary ?? current.primary_color, "Primary"),
+        accent: hexColor(colors.accent ?? current.accent_color, "Accent"),
+        background: hexColor(colors.background ?? current.background_color, "Background"),
+        surface: hexColor(colors.surface ?? current.surface_color, "Surface"),
+        text: hexColor(colors.text ?? current.text_color, "Text"),
+        subtle: hexColor(colors.subtle ?? current.subtle_color, "Muted text"),
+        muted: hexColor(colors.muted ?? current.muted_color, "Muted surface"),
+        border: hexColor(colors.border ?? current.border_color, "Border"),
+        supportEmail,
+        websiteUrl,
+      };
+      await query(
+        `INSERT INTO app_settings (
+           id, app_name, tagline, logo_url, icon_url, primary_color, accent_color, background_color, surface_color, text_color,
+           support_email, website_url, subtle_color, muted_color, border_color, updated_at
+         ) VALUES ('default', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now())
+         ON CONFLICT (id) DO UPDATE SET
+           app_name = EXCLUDED.app_name,
+           tagline = EXCLUDED.tagline,
+           logo_url = EXCLUDED.logo_url,
+           icon_url = EXCLUDED.icon_url,
+           primary_color = EXCLUDED.primary_color,
+           accent_color = EXCLUDED.accent_color,
+           background_color = EXCLUDED.background_color,
+           surface_color = EXCLUDED.surface_color,
+           text_color = EXCLUDED.text_color,
+           support_email = EXCLUDED.support_email,
+           website_url = EXCLUDED.website_url,
+           subtle_color = EXCLUDED.subtle_color,
+           muted_color = EXCLUDED.muted_color,
+           border_color = EXCLUDED.border_color,
+           updated_at = now()`,
+        [saved.appName, saved.tagline, saved.logoUrl, saved.iconUrl, saved.primary, saved.accent, saved.background, saved.surface, saved.text, saved.supportEmail, saved.websiteUrl, saved.subtle, saved.muted, saved.border],
+      );
+      res.json(presentSettings(await loadAppSettings()));
+    } catch (error) { next(error); }
+  });
+
   admin.get("/portal-logos", logoAdmin, async (_req, res, next) => {
     try {
       const rows = await query<{ id: string; title: string; alt_text: string; link_url: string; stored_name: string; sort_order: number }>(
@@ -2310,6 +2368,97 @@ export function createApp(): express.Express {
     if (gif) return { contentType: "image/gif", bytes };
     return undefined;
   }
+
+  const brandingDir = path.join(publicDir, "app-branding");
+  fs.mkdirSync(brandingDir, { recursive: true });
+
+  type AppSettingsRow = {
+    app_name: string;
+    tagline: string;
+    logo_url: string | null;
+    icon_url: string | null;
+    primary_color: string;
+    accent_color: string;
+    background_color: string;
+    surface_color: string;
+    text_color: string;
+    support_email: string;
+    website_url: string;
+    subtle_color: string;
+    muted_color: string;
+    border_color: string;
+  };
+
+  function presentSettings(row: AppSettingsRow) {
+    return {
+      appName: row.app_name,
+      tagline: row.tagline,
+      supportEmail: row.support_email,
+      websiteUrl: row.website_url,
+      logoUrl: row.logo_url,
+      iconUrl: row.icon_url,
+      colors: {
+        primary: row.primary_color,
+        accent: row.accent_color,
+        background: row.background_color,
+        surface: row.surface_color,
+        text: row.text_color,
+        subtle: row.subtle_color,
+        muted: row.muted_color,
+        border: row.border_color,
+      },
+    };
+  }
+
+  async function loadAppSettings(): Promise<AppSettingsRow> {
+    const row = await one<AppSettingsRow>(
+      `SELECT app_name, tagline, logo_url, icon_url, primary_color, accent_color, background_color, surface_color, text_color,
+              support_email, website_url, subtle_color, muted_color, border_color
+       FROM app_settings WHERE id = 'default'`,
+    );
+    return row ?? {
+      app_name: "Employee Voice India",
+      tagline: "Workplace voice for India",
+      logo_url: null,
+      icon_url: null,
+      primary_color: "#0b3d5c",
+      accent_color: "#c45c26",
+      background_color: "#f7f9fb",
+      surface_color: "#ffffff",
+      text_color: "#142033",
+      support_email: "",
+      website_url: "",
+      subtle_color: "#5b677a",
+      muted_color: "#eef3f7",
+      border_color: "#d8dee9",
+    };
+  }
+
+  function hexColor(value: unknown, label: string): string {
+    const color = String(value ?? "").trim();
+    if (!/^#[0-9a-fA-F]{6}$/.test(color)) throw new ApiError(400, "Invalid color", `${label} must be a hex color like #0b3d5c.`, "invalid_color");
+    return color.toLowerCase();
+  }
+
+  function saveBrandingImage(field: unknown, contentTypeField: unknown, name: string): string | undefined {
+    const raw = String(field ?? "");
+    if (!raw) return undefined;
+    const contentType = String(contentTypeField ?? "");
+    const allowed = new Map([["image/png", "png"], ["image/jpeg", "jpg"], ["image/webp", "webp"], ["image/gif", "gif"], ["image/svg+xml", "svg"]]);
+    const extension = allowed.get(contentType);
+    if (!extension) throw new ApiError(400, "Invalid image", "Upload a PNG, JPEG, WebP, GIF, or SVG.", "invalid_image");
+    const bytes = Buffer.from(raw, "base64");
+    if (bytes.length < 16 || bytes.length > 1_500_000) throw new ApiError(400, "Invalid image", "Use an image under 1.5 MB.", "invalid_image");
+    const storedName = `${name}.${extension}`;
+    fs.writeFileSync(path.join(brandingDir, storedName), bytes);
+    return `/app-branding/${storedName}`;
+  }
+
+  app.get("/api/v1/app-settings", async (_req, res, next) => {
+    try {
+      res.json(presentSettings(await loadAppSettings()));
+    } catch (error) { next(error); }
+  });
 
   app.get("/api/v1/portal-logos", async (_req, res, next) => {
     try {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { signInWithPassword } from "../api";
 
@@ -7,6 +7,20 @@ const router = useRouter();
 const email = ref("business@varnarc.com");
 const password = ref("");
 const error = ref("");
+const title = ref("Employee Voice Admin");
+
+onMounted(() => {
+  const base = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:5080";
+  fetch(`${base}/api/v1/app-settings`)
+    .then((response) => (response.ok ? response.json() : null))
+    .then((settings) => {
+      if (!settings?.appName) return;
+      title.value = `${settings.appName} Admin`;
+      document.title = title.value;
+      document.documentElement.style.setProperty("--varnarc-brand", settings.colors.primary);
+    })
+    .catch(() => undefined);
+});
 
 function continueWithAuth0(): void {
   const redirect = `${window.location.origin}/auth/callback`;
@@ -27,7 +41,7 @@ async function signIn(): Promise<void> {
 <template>
   <div class="login-screen">
     <main class="login-card">
-      <h1>Employee Voice Admin</h1>
+      <h1>{{ title }}</h1>
       <p class="hint">Super admin: business@varnarc.com</p>
       <form @submit.prevent="signIn">
         <label for="email">

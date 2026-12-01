@@ -12,6 +12,8 @@ const router = useRouter();
 const route = useRoute();
 const expanded = ref<Record<string, boolean>>({});
 const accountOpen = ref(false);
+const brandName = ref("Employee Voice Admin");
+const brandLogo = ref("");
 
 function closeAccount(event: MouseEvent): void {
   const target = event.target;
@@ -20,9 +22,41 @@ function closeAccount(event: MouseEvent): void {
   accountOpen.value = false;
 }
 
+function applyAppTheme(settings: {
+  appName: string;
+  logoUrl: string | null;
+  iconUrl: string | null;
+  colors: { primary: string; accent: string; background: string; surface: string; text: string; subtle?: string; muted?: string; border?: string };
+}): void {
+  const root = document.documentElement;
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:5080";
+  root.style.setProperty("--varnarc-brand", settings.colors.primary);
+  root.style.setProperty("--varnarc-accent", settings.colors.accent);
+  root.style.setProperty("--varnarc-bg", settings.colors.background);
+  root.style.setProperty("--varnarc-surface", settings.colors.surface);
+  root.style.setProperty("--varnarc-ink", settings.colors.text);
+  if (settings.colors.subtle) root.style.setProperty("--varnarc-subtle", settings.colors.subtle);
+  if (settings.colors.muted) root.style.setProperty("--varnarc-muted", settings.colors.muted);
+  if (settings.colors.border) root.style.setProperty("--varnarc-border", settings.colors.border);
+  brandLogo.value = settings.logoUrl ? (settings.logoUrl.startsWith("http") ? settings.logoUrl : `${apiBase}${settings.logoUrl}`) : "";
+  document.title = `${settings.appName} admin`;
+  brandName.value = `${settings.appName} Admin`;
+  if (settings.iconUrl) {
+    const icon = document.querySelector<HTMLLinkElement>("link[rel='icon']");
+    if (icon) icon.href = settings.iconUrl.startsWith("http") ? settings.iconUrl : `${(import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:5080"}${settings.iconUrl}`;
+  }
+}
+
 onMounted(() => {
   session.load();
   document.addEventListener("click", closeAccount);
+  const base = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:5080";
+  fetch(`${base}/api/v1/app-settings`)
+    .then((response) => (response.ok ? response.json() : null))
+    .then((settings) => {
+      if (settings) applyAppTheme(settings);
+    })
+    .catch(() => undefined);
 });
 onBeforeUnmount(() => document.removeEventListener("click", closeAccount));
 
@@ -37,6 +71,7 @@ const groups = computed<NavGroup[]>(() => {
         { to: "/locations", label: "Locations", show: true },
         { to: "/schemes", label: "State schemes", show: true },
         { to: "/logos", label: "Portal logos", show: session.isAdmin },
+        { to: "/settings", label: "App settings", show: session.isAdmin },
       ],
     },
     {
@@ -152,7 +187,10 @@ async function leave(): Promise<void> {
   <div class="admin-app">
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="brand">Employee Voice Admin</div>
+        <div class="brand">
+          <img v-if="brandLogo" :src="brandLogo" alt="" class="brand-logo" />
+          <span>{{ brandName }}</span>
+        </div>
         <div class="account-menu">
           <button class="account-trigger" type="button" :aria-expanded="accountOpen ? 'true' : 'false'" aria-haspopup="menu" @click="accountOpen = !accountOpen">
             <span class="avatar" aria-hidden="true">{{ initials }}</span>

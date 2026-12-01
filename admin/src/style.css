@@ -50,7 +50,8 @@ a { color: var(--varnarc-brand); }
   justify-content: space-between;
   padding: 0 1.5rem;
 }
-.brand { font-weight: 650; color: var(--varnarc-brand); }
+.brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 650; color: var(--varnarc-brand); }
+.brand-logo { height: 28px; width: 28px; object-fit: contain; }
 .account-menu { position: relative; }
 .account-trigger {
   display: flex;
