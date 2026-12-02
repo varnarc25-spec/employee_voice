@@ -50,7 +50,7 @@ class SecureTokenStore implements TokenStore {
 
 class AppState extends ChangeNotifier {
   AppState({ApiClient? client, TokenStore? store, String? baseUrl})
-      : client = client ?? ApiClient(baseUrl: baseUrl ?? const String.fromEnvironment("API_BASE_URL", defaultValue: "http://10.0.2.2:5080")),
+      : client = client ?? ApiClient(baseUrl: baseUrl ?? const String.fromEnvironment("API_BASE_URL", defaultValue: "https://evadmin.varnarc.com")),
         store = store ?? SecureTokenStore() {
     this.client.onUnauthorized = _refreshAccess;
   }

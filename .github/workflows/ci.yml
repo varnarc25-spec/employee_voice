@@ -57,12 +57,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: NestJS skeleton
-        working-directory: apps/api
-        run: |
-          npm ci
-          npm test
-          npm run build
       - name: Next.js skeleton
         working-directory: apps/web
         run: |

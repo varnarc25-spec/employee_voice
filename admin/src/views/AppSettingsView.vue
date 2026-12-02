@@ -9,6 +9,14 @@ interface AppSettings {
   websiteUrl: string;
   logoUrl: string | null;
   iconUrl: string | null;
+  googleClientIds: string;
+  linkedInClientId: string;
+  linkedInRedirectUri: string;
+  linkedInSecretSet: boolean;
+  linkedInClientSecret: string;
+  msg91TemplateId: string;
+  msg91KeySet: boolean;
+  msg91AuthKey: string;
   colors: {
     primary: string;
     accent: string;
@@ -29,6 +37,14 @@ const form = ref<AppSettings>({
   websiteUrl: "",
   logoUrl: "",
   iconUrl: "",
+  googleClientIds: "",
+  linkedInClientId: "",
+  linkedInRedirectUri: "",
+  linkedInSecretSet: false,
+  linkedInClientSecret: "",
+  msg91TemplateId: "",
+  msg91KeySet: false,
+  msg91AuthKey: "",
   colors: {
     primary: "#0b3d5c",
     accent: "#c45c26",
@@ -96,7 +112,7 @@ async function save(): Promise<void> {
     form.value = { ...saved, logoUrl: saved.logoUrl ?? "", iconUrl: saved.iconUrl ?? "" };
     logoFile.value = null;
     iconFile.value = null;
-    notice.value = "Saved. The Android app, admin, and public site pick up name, logo, icon, and colours from this page.";
+    notice.value = "Saved. Branding and sign-in details apply to the Android app on the next open.";
     window.location.reload();
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : "Could not save app settings.";
@@ -115,7 +131,7 @@ onMounted(() => {
 <template>
   <section>
     <h1>App settings</h1>
-    <p class="banner">Name, icons, and colours used by the Android app, the admin, and the public site. Change them here once.</p>
+    <p class="banner">Branding and sign-in keys for this installation. Each buyer sets their own Google, LinkedIn, and MSG91 values here. Secrets are not shown after save.</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="notice" class="banner">{{ notice }}</p>
     <form class="card" @submit.prevent="save">
@@ -137,6 +153,14 @@ onMounted(() => {
       <label>Muted text<input v-model="form.colors.subtle" type="color" /></label>
       <label>Muted surface<input v-model="form.colors.muted" type="color" /></label>
       <label>Border<input v-model="form.colors.border" type="color" /></label>
+      <h2>Sign-in providers</h2>
+      <p class="banner">Create these in Google Cloud, LinkedIn, and MSG91 for that customer. The Android app uses the first Google web client id as the server client id.</p>
+      <label>Google web client ids<textarea v-model="form.googleClientIds" rows="3" placeholder="….apps.googleusercontent.com" /></label>
+      <label>LinkedIn client id<input v-model="form.linkedInClientId" maxlength="120" /></label>
+      <label>LinkedIn redirect URI<input v-model="form.linkedInRedirectUri" maxlength="300" placeholder="https://your-host/auth/linkedin/callback" /></label>
+      <label>LinkedIn client secret<input v-model="form.linkedInClientSecret" type="password" :placeholder="form.linkedInSecretSet ? 'Saved. Leave blank to keep.' : 'Paste secret'" autocomplete="new-password" /></label>
+      <label>MSG91 template id<input v-model="form.msg91TemplateId" maxlength="80" /></label>
+      <label>MSG91 auth key<input v-model="form.msg91AuthKey" type="password" :placeholder="form.msg91KeySet ? 'Saved. Leave blank to keep.' : 'Paste auth key'" autocomplete="new-password" /></label>
       <button type="submit" :disabled="saving">{{ saving ? "Saving…" : "Save settings" }}</button>
     </form>
   </section>

@@ -1,6 +1,6 @@
 # Architecture
 
-Employee Voice India is three clients of one API. The Android app and the admin dashboard never talk to Postgres directly. The running API is `backend/node`. `apps/api` and `apps/web` are Phase 1 skeletons and are not on this request path.
+Employee Voice India is three clients of one API. The Android app and the admin dashboard never talk to Postgres directly. The running API is `backend/node`. `apps/web` is an unused Next.js skeleton and is not on this request path.
 
 ```mermaid
 flowchart LR

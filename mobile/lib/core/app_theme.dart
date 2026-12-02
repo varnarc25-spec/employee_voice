@@ -117,6 +117,7 @@ class BrandingController extends ChangeNotifier {
   String appName = "Employee Voice India";
   String tagline = "Listen · Engage · Empower";
   String? logoUrl;
+  String googleServerClientId = "";
   Map<String, String> palette = {};
 
   Future<void> load() async {
@@ -125,6 +126,7 @@ class BrandingController extends ChangeNotifier {
       appName = body["appName"] as String? ?? appName;
       tagline = body["tagline"] as String? ?? tagline;
       logoUrl = body["logoUrl"] as String?;
+      googleServerClientId = body["googleServerClientId"] as String? ?? "";
       final colors = body["colors"];
       if (colors is Map) {
         palette = {

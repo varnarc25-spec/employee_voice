@@ -1,6 +1,6 @@
 # My State architecture
 
-Sprint 1 records what already exists and adds the civic tables the dashboard still lacks. The running API is `backend/node`. It applies `backend/node/src/schema.sql` on startup. `apps/api` and `apps/web` are skeletons and are not on this path. The admin UI is the Vue app in `admin/`. The member app is Flutter in `mobile/`.
+Sprint 1 records what already exists and adds the civic tables the dashboard still lacks. The running API is `backend/node`. It applies `backend/node/src/schema.sql` on startup. `apps/web` is an unused skeleton and is not on this path. The admin UI is the Vue app in `admin/`. The member app is Flutter in `mobile/`.
 
 ## Reused tables
 

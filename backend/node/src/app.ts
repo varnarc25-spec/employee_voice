@@ -214,6 +214,50 @@ function requireRole(allowed: string[], administratorOnly = false) {
   };
 }
 
+function parseGoogleClientIds(raw: string): string[] {
+  return raw.split(/[,\s]+/).map((value) => value.trim()).filter(Boolean);
+}
+
+function assertGoogleClientIds(raw: string): string {
+  const ids = parseGoogleClientIds(raw);
+  for (const id of ids) {
+    if (!/^[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(id)) {
+      throw new ApiError(400, "Invalid Google client id", "Each Google client id must look like ….apps.googleusercontent.com", "invalid_google_client");
+    }
+  }
+  return ids.join(",");
+}
+
+async function providerSettings(): Promise<{
+  googleClientIds: string[];
+  linkedInClientId: string;
+  linkedInClientSecret: string;
+  linkedInRedirectUri: string;
+  msg91AuthKey: string;
+  msg91TemplateId: string;
+}> {
+  const row = await one<{
+    google_client_ids: string | null;
+    linkedin_client_id: string | null;
+    linkedin_client_secret: string | null;
+    linkedin_redirect_uri: string | null;
+    msg91_auth_key: string | null;
+    msg91_template_id: string | null;
+  }>(
+    `SELECT google_client_ids, linkedin_client_id, linkedin_client_secret, linkedin_redirect_uri, msg91_auth_key, msg91_template_id
+     FROM app_settings WHERE id = 'default'`,
+  );
+  const google = parseGoogleClientIds(row?.google_client_ids ?? "");
+  return {
+    googleClientIds: google.length ? google : config.googleClientIds,
+    linkedInClientId: row?.linkedin_client_id || config.linkedInClientId,
+    linkedInClientSecret: row?.linkedin_client_secret || config.linkedInClientSecret,
+    linkedInRedirectUri: row?.linkedin_redirect_uri || config.linkedInRedirectUri,
+    msg91AuthKey: row?.msg91_auth_key || config.msg91AuthKey,
+    msg91TemplateId: row?.msg91_template_id || config.msg91TemplateId,
+  };
+}
+
 async function sendPhone(phone: string): Promise<void> {
   if (config.phoneProvider === "development" || config.nodeEnv === "test") {
     const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, "0");
@@ -221,11 +265,12 @@ async function sendPhone(phone: string): Promise<void> {
     appendMailbox({ createdAt: new Date().toISOString(), purpose: "phone_otp", token: code, maskedRecipient: "***" });
     return;
   }
-  if (!config.msg91AuthKey || !config.msg91TemplateId) {
-    throw new ApiError(503, "Phone sign-in is not configured", "Set the MSG91 auth key and template id before sending phone codes.", "phone_not_configured");
+  const providers = await providerSettings();
+  if (!providers.msg91AuthKey || !providers.msg91TemplateId) {
+    throw new ApiError(503, "Phone sign-in is not configured", "Set the MSG91 auth key and template id in App settings.", "phone_not_configured");
   }
-  const url = `https://control.msg91.com/api/v5/otp?template_id=${encodeURIComponent(config.msg91TemplateId)}&mobile=${encodeURIComponent(phone.slice(1))}&otp_expiry=5`;
-  const response = await fetch(url, { method: "POST", headers: { authkey: config.msg91AuthKey } });
+  const url = `https://control.msg91.com/api/v5/otp?template_id=${encodeURIComponent(providers.msg91TemplateId)}&mobile=${encodeURIComponent(phone.slice(1))}&otp_expiry=5`;
+  const response = await fetch(url, { method: "POST", headers: { authkey: providers.msg91AuthKey } });
   const body = await response.json() as { type?: string };
   if (!response.ok || body.type !== "success") throw new ApiError(502, "Text message failed", "The phone code could not be sent. Try again shortly.", "otp_send_failed");
 }
@@ -239,7 +284,8 @@ async function checkPhone(phone: string, code: string): Promise<boolean> {
     if (match) phoneCodes.delete(phone);
     return match;
   }
-  const response = await fetch(`https://control.msg91.com/api/v5/otp/verify?mobile=${encodeURIComponent(phone.slice(1))}&otp=${encodeURIComponent(code.trim())}`, { headers: { authkey: config.msg91AuthKey } });
+  const providers = await providerSettings();
+  const response = await fetch(`https://control.msg91.com/api/v5/otp/verify?mobile=${encodeURIComponent(phone.slice(1))}&otp=${encodeURIComponent(code.trim())}`, { headers: { authkey: providers.msg91AuthKey } });
   const body = await response.json() as { type?: string };
   return response.ok && body.type === "success";
 }
@@ -301,11 +347,12 @@ export function createApp(): express.Express {
   app.post("/api/v1/auth/google", async (req, res, next) => {
     try {
       requireConsent(req.body?.confirmedAdult, req.body?.acceptedTerms);
-      if (config.googleClientIds.length === 0) throw new ApiError(503, "Google sign-in is not configured", "Set Google client ids before using Google sign-in.", "google_not_configured");
+      const googleClientIds = (await providerSettings()).googleClientIds;
+      if (googleClientIds.length === 0) throw new ApiError(503, "Google sign-in is not configured", "Add a Google web client id in App settings.", "google_not_configured");
       const client = new OAuth2Client();
       let ticket;
       try {
-        ticket = await client.verifyIdToken({ idToken: String(req.body?.idToken ?? ""), audience: config.googleClientIds });
+        ticket = await client.verifyIdToken({ idToken: String(req.body?.idToken ?? ""), audience: googleClientIds });
       } catch (error) {
         if (error instanceof ApiError) throw error;
         throw new ApiError(401, "Sign-in required", "Google did not accept that sign-in.", "invalid_google_token");
@@ -332,13 +379,14 @@ export function createApp(): express.Express {
   app.post("/api/v1/auth/linkedin", async (req, res, next) => {
     try {
       requireConsent(req.body?.confirmedAdult, req.body?.acceptedTerms);
-      if (!config.linkedInClientId || !config.linkedInClientSecret || !config.linkedInRedirectUri) {
-        throw new ApiError(503, "LinkedIn sign-in is not configured", "Set the LinkedIn client id, client secret, and redirect URI.", "linkedin_not_configured");
+      const linkedIn = await providerSettings();
+      if (!linkedIn.linkedInClientId || !linkedIn.linkedInClientSecret || !linkedIn.linkedInRedirectUri) {
+        throw new ApiError(503, "LinkedIn sign-in is not configured", "Add LinkedIn client id, secret, and redirect URI in App settings.", "linkedin_not_configured");
       }
       const tokenResponse = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ grant_type: "authorization_code", code: String(req.body?.code ?? ""), redirect_uri: config.linkedInRedirectUri, client_id: config.linkedInClientId, client_secret: config.linkedInClientSecret, code_verifier: String(req.body?.codeVerifier ?? "") }),
+        body: new URLSearchParams({ grant_type: "authorization_code", code: String(req.body?.code ?? ""), redirect_uri: linkedIn.linkedInRedirectUri, client_id: linkedIn.linkedInClientId, client_secret: linkedIn.linkedInClientSecret, code_verifier: String(req.body?.codeVerifier ?? "") }),
       });
       if (!tokenResponse.ok) throw new ApiError(401, "Sign-in required", "LinkedIn did not accept that sign-in.", "invalid_linkedin_code");
       const tokenJson = await tokenResponse.json() as { access_token?: string };
@@ -1761,6 +1809,14 @@ export function createApp(): express.Express {
       const tagline = String(req.body?.tagline ?? current.tagline).trim().slice(0, 160);
       const supportEmail = String(req.body?.supportEmail ?? current.support_email ?? "").trim().slice(0, 160);
       const websiteUrl = String(req.body?.websiteUrl ?? current.website_url ?? "").trim().slice(0, 300);
+      const googleClientIds = assertGoogleClientIds(String(req.body?.googleClientIds ?? current.google_client_ids ?? ""));
+      const linkedInClientId = String(req.body?.linkedInClientId ?? current.linkedin_client_id ?? "").trim().slice(0, 120);
+      const linkedInRedirectUri = String(req.body?.linkedInRedirectUri ?? current.linkedin_redirect_uri ?? "").trim().slice(0, 300);
+      const incomingLinkedInSecret = String(req.body?.linkedInClientSecret ?? "").trim();
+      const linkedInClientSecret = incomingLinkedInSecret || current.linkedin_client_secret || "";
+      const incomingMsg91Key = String(req.body?.msg91AuthKey ?? "").trim();
+      const msg91AuthKey = incomingMsg91Key || current.msg91_auth_key || "";
+      const msg91TemplateId = String(req.body?.msg91TemplateId ?? current.msg91_template_id ?? "").trim().slice(0, 80);
       if (appName.length < 2) throw new ApiError(400, "Invalid name", "Enter an application name.", "invalid_name");
       if (supportEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail)) throw new ApiError(400, "Invalid email", "Enter a valid support email.", "invalid_email");
       if (websiteUrl && !/^https?:\/\//.test(websiteUrl)) throw new ApiError(400, "Invalid website", "Website must start with http:// or https://.", "invalid_website");
@@ -1784,12 +1840,19 @@ export function createApp(): express.Express {
         border: hexColor(colors.border ?? current.border_color, "Border"),
         supportEmail,
         websiteUrl,
+        googleClientIds,
+        linkedInClientId,
+        linkedInClientSecret,
+        linkedInRedirectUri,
+        msg91AuthKey,
+        msg91TemplateId,
       };
       await query(
         `INSERT INTO app_settings (
            id, app_name, tagline, logo_url, icon_url, primary_color, accent_color, background_color, surface_color, text_color,
-           support_email, website_url, subtle_color, muted_color, border_color, updated_at
-         ) VALUES ('default', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now())
+           support_email, website_url, subtle_color, muted_color, border_color,
+           google_client_ids, linkedin_client_id, linkedin_client_secret, linkedin_redirect_uri, msg91_auth_key, msg91_template_id, updated_at
+         ) VALUES ('default', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, now())
          ON CONFLICT (id) DO UPDATE SET
            app_name = EXCLUDED.app_name,
            tagline = EXCLUDED.tagline,
@@ -1805,8 +1868,14 @@ export function createApp(): express.Express {
            subtle_color = EXCLUDED.subtle_color,
            muted_color = EXCLUDED.muted_color,
            border_color = EXCLUDED.border_color,
+           google_client_ids = EXCLUDED.google_client_ids,
+           linkedin_client_id = EXCLUDED.linkedin_client_id,
+           linkedin_client_secret = EXCLUDED.linkedin_client_secret,
+           linkedin_redirect_uri = EXCLUDED.linkedin_redirect_uri,
+           msg91_auth_key = EXCLUDED.msg91_auth_key,
+           msg91_template_id = EXCLUDED.msg91_template_id,
            updated_at = now()`,
-        [saved.appName, saved.tagline, saved.logoUrl, saved.iconUrl, saved.primary, saved.accent, saved.background, saved.surface, saved.text, saved.supportEmail, saved.websiteUrl, saved.subtle, saved.muted, saved.border],
+        [saved.appName, saved.tagline, saved.logoUrl, saved.iconUrl, saved.primary, saved.accent, saved.background, saved.surface, saved.text, saved.supportEmail, saved.websiteUrl, saved.subtle, saved.muted, saved.border, saved.googleClientIds, saved.linkedInClientId, saved.linkedInClientSecret, saved.linkedInRedirectUri, saved.msg91AuthKey, saved.msg91TemplateId],
       );
       res.json(presentSettings(await loadAppSettings()));
     } catch (error) { next(error); }
@@ -2418,9 +2487,16 @@ export function createApp(): express.Express {
     subtle_color: string;
     muted_color: string;
     border_color: string;
+    google_client_ids: string;
+    linkedin_client_id: string;
+    linkedin_client_secret: string;
+    linkedin_redirect_uri: string;
+    msg91_auth_key: string;
+    msg91_template_id: string;
   };
 
   function presentSettings(row: AppSettingsRow) {
+    const googleIds = parseGoogleClientIds(row.google_client_ids || config.googleClientIds.join(","));
     return {
       appName: row.app_name,
       tagline: row.tagline,
@@ -2438,13 +2514,22 @@ export function createApp(): express.Express {
         muted: row.muted_color,
         border: row.border_color,
       },
+      googleClientIds: googleIds.join(","),
+      googleServerClientId: googleIds[0] ?? "",
+      googleSignInEnabled: googleIds.length > 0,
+      linkedInClientId: row.linkedin_client_id || config.linkedInClientId,
+      linkedInRedirectUri: row.linkedin_redirect_uri || config.linkedInRedirectUri,
+      linkedInSecretSet: Boolean(row.linkedin_client_secret || config.linkedInClientSecret),
+      msg91TemplateId: row.msg91_template_id || config.msg91TemplateId,
+      msg91KeySet: Boolean(row.msg91_auth_key || config.msg91AuthKey),
     };
   }
 
   async function loadAppSettings(): Promise<AppSettingsRow> {
     const row = await one<AppSettingsRow>(
       `SELECT app_name, tagline, logo_url, icon_url, primary_color, accent_color, background_color, surface_color, text_color,
-              support_email, website_url, subtle_color, muted_color, border_color
+              support_email, website_url, subtle_color, muted_color, border_color,
+              google_client_ids, linkedin_client_id, linkedin_client_secret, linkedin_redirect_uri, msg91_auth_key, msg91_template_id
        FROM app_settings WHERE id = 'default'`,
     );
     return row ?? {
@@ -2462,6 +2547,12 @@ export function createApp(): express.Express {
       subtle_color: "#5b677a",
       muted_color: "#eef3f7",
       border_color: "#d8dee9",
+      google_client_ids: "",
+      linkedin_client_id: "",
+      linkedin_client_secret: "",
+      linkedin_redirect_uri: "",
+      msg91_auth_key: "",
+      msg91_template_id: "",
     };
   }
 

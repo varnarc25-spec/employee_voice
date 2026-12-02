@@ -251,10 +251,11 @@ class _SignInScreenState extends State<SignInScreen> {
       _message = null;
     });
     try {
-      const serverClientId = String.fromEnvironment(
-        "GOOGLE_SERVER_CLIENT_ID",
-        defaultValue: "414895350436-9nlsdp5spkufv1r5egvb81oncrc6u8eo.apps.googleusercontent.com",
-      );
+      final serverClientId = BrandingScope.of(context).googleServerClientId;
+      if (serverClientId.isEmpty) {
+        if (mounted) setState(() => _message = "Google sign-in is not set up. An administrator must add a Google web client id in App settings.");
+        return;
+      }
       final account = await GoogleSignIn(scopes: const ["email", "profile"], serverClientId: serverClientId).signIn();
       if (account == null) return;
       final idToken = (await account.authentication).idToken;

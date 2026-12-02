@@ -2085,6 +2085,12 @@ ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS website_url text NOT NULL DEFA
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS subtle_color text NOT NULL DEFAULT '#5b677a';
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS muted_color text NOT NULL DEFAULT '#eef3f7';
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS border_color text NOT NULL DEFAULT '#d8dee9';
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS google_client_ids text NOT NULL DEFAULT '';
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS linkedin_client_id text NOT NULL DEFAULT '';
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS linkedin_client_secret text NOT NULL DEFAULT '';
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS linkedin_redirect_uri text NOT NULL DEFAULT '';
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS msg91_auth_key text NOT NULL DEFAULT '';
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS msg91_template_id text NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS tax_rule_sets (
   id uuid PRIMARY KEY,

@@ -11,9 +11,8 @@ This project is not a government service and it is not a registered trade union.
 | `mobile/` | Flutter Android app |
 | `backend/node/` | Node.js API and PostgreSQL schema. This is the API the app and admin use |
 | `admin/` | Vue 3 admin dashboard |
-| `apps/api/` | NestJS API skeleton. It does not replace `backend/node` |
-| `apps/web/` | Next.js public-site skeleton |
-| `infra/` | Docker Compose, API image, admin image, and Phase 1 skeleton images |
+| `apps/web/` | Next.js public-site skeleton. Not used by the Android app |
+| `infra/` | Docker Compose, API image, and admin image |
 | `docs/` | Architecture, privacy, operations, and draft legal text |
 
 ## Prerequisites
@@ -86,7 +85,7 @@ flutter pub get
 flutter run
 ```
 
-The debug build defaults to `http://10.0.2.2:5080`, which is the Android emulator alias for the host machine. Cleartext HTTP is allowed only in the debug manifest. Release builds do not allow cleartext.
+The debug build defaults to `https://evadmin.varnarc.com` (the deployed Node API behind the admin host). For a laptop API use `--dart-define=API_BASE_URL=http://10.0.2.2:5080`. Cleartext HTTP is allowed only in the debug manifest.
 
 The app sign-in screen offers an Indian mobile code, Google, and LinkedIn. In Development the API uses a local phone-code provider and the debug app can load that code from the development mailbox. Production sends the code through MSG91, which generates and checks it. This API does not store the code. Google and LinkedIn need the credentials below. A debug build can show the setup message for a provider that is not configured yet.
 
@@ -108,22 +107,13 @@ A physical device must use the computer's LAN address, and the API must be reach
 
 Push notifications are not compiled into the app. The API can send Firebase Cloud Messaging only when `Fcm:ProjectId` and a service-account file are configured. Without those, push delivery is a no-op. In-app alerts still work.
 
-## Phase 1 skeletons
+## Unused Next.js skeleton
 
-The member app, the Vue admin, and the Node.js API stay in place. Phase 1 adds two skeletons beside them:
-
-- `apps/api` is a NestJS process with `GET /health`. It listens on port 5081 so it does not take the running API's port 5080.
-- `apps/web` is a Next.js page with `GET /health`. It listens on port 3000.
+`apps/web` is a Next.js health-check page on port 3000. It is not the product API. The Android app and admin use `backend/node`.
 
 ```bash
-cd apps/api && npm ci && npm test && npm run build
 cd apps/web && npm ci && npm run build
-```
-
-Compose keeps the existing Postgres, Node.js API, and Vue admin services. The skeletons are behind the `phase1` profile, so a normal Compose start does not build them:
-
-```bash
-docker compose -f infra/docker-compose.yml --env-file .env --profile phase1 up --build nest-api web
+docker compose -f infra/docker-compose.yml --env-file .env --profile phase1 up --build web
 ```
 
 ## Tests and builds
@@ -143,7 +133,7 @@ Development seed creates fictional accounts at `avery.n@example.com`, `rishi.p@e
 | Capability | What you must supply |
 | --- | --- |
 | Phone codes | `PHONE_OTP_PROVIDER=msg91`, `MSG91_AUTH_KEY`, and `MSG91_TEMPLATE_ID`. MSG91 is the lower-cost SMS path for Indian numbers. Google and LinkedIn sign-in do not send an SMS |
-| Google sign-in | `GOOGLE_CLIENT_IDS` containing the web client id, and `GOOGLE_SERVER_CLIENT_ID` when building the app |
+| Google, LinkedIn, MSG91 | Admin → App settings. Optional env bootstrap `GOOGLE_CLIENT_IDS` |
 | LinkedIn sign-in | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, and `LINKEDIN_REDIRECT_URI` pointing at `https://<api-host>/auth/linkedin/callback`. Register that exact HTTPS URL in the LinkedIn app. LinkedIn does not accept the emulator address `10.0.2.2` |
 | Production tokens | `JWT_SIGNING_KEY` of at least 32 bytes, stored in a secret manager |
 | Production database | `DATABASE_URL` for PostgreSQL. Do not use the sample password |

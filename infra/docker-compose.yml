@@ -56,21 +56,6 @@ services:
       api:
         condition: service_healthy
 
-  nest-api:
-    profiles: ["phase1"]
-    build:
-      context: ..
-      dockerfile: infra/Dockerfile.nest
-    environment:
-      PORT: 5081
-    ports:
-      - "127.0.0.1:5081:5081"
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5081/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
   web:
     profiles: ["phase1"]
     build:
