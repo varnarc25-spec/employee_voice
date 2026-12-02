@@ -3,6 +3,7 @@ import "package:flutter/material.dart";
 import "../core/widgets.dart";
 import "calculators.dart";
 import "finance_store.dart";
+import "tax_rules.dart";
 
 class CalculatorPage extends StatefulWidget {
   const CalculatorPage({super.key, required this.calc});
@@ -77,6 +78,9 @@ class _CalculatorPageState extends State<CalculatorPage> {
           const SizedBox(height: 12),
           Text(result.notes),
           if (result.source.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text("Source: ${result.source}")),
+          for (final rule in TaxRulesStore.instance.items)
+            if (rule.notes.isNotEmpty)
+              Padding(padding: const EdgeInsets.only(top: 8), child: Text("${rule.fyLabel} ${rule.regime}: ${rule.notes}")),
         ],
       ),
     );

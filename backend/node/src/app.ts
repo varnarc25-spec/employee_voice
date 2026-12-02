@@ -8,6 +8,7 @@ import { MOBILE_AUTH0_REDIRECT, auth0Configured, beginAuth0, completeAuth0, exch
 import { attachCommunityRoutes } from "./community.js";
 import { assertPollEligibility, attachPollPlatform } from "./poll-platform.js";
 import { attachSignupReferral, createInvite, listMyReferrals } from "./referrals.js";
+import { createTaxRule, listAdminReferrals, listTaxRules, publishTaxRule, updateTaxRule } from "./tax_rules.js";
 import { attachNewsRoutes, safePublicUrl } from "./news.js";
 import { aggregateQuestion, applyLanguage, insertConfiguredPoll, POLL_FORMATS, validateAnswers, type PollAnswer, type PollConfig } from "./poll-engine.js";
 import { config } from "./config.js";
@@ -1811,6 +1812,36 @@ export function createApp(): express.Express {
     } catch (error) { next(error); }
   });
 
+  admin.get("/referrals", logoAdmin, async (_req, res, next) => {
+    try {
+      res.json({ items: await listAdminReferrals() });
+    } catch (error) { next(error); }
+  });
+
+  admin.get("/tax-rules", logoAdmin, async (_req, res, next) => {
+    try {
+      res.json({ items: await listTaxRules(false) });
+    } catch (error) { next(error); }
+  });
+
+  admin.post("/tax-rules", logoAdmin, async (req, res, next) => {
+    try {
+      res.status(201).json(await createTaxRule(req.body ?? {}));
+    } catch (error) { next(error); }
+  });
+
+  admin.put("/tax-rules/:id", logoAdmin, async (req, res, next) => {
+    try {
+      res.json(await updateTaxRule(req.params.id, req.body ?? {}));
+    } catch (error) { next(error); }
+  });
+
+  admin.post("/tax-rules/:id/publish", logoAdmin, async (req, res, next) => {
+    try {
+      res.json(await publishTaxRule(req.params.id));
+    } catch (error) { next(error); }
+  });
+
   admin.get("/portal-logos", logoAdmin, async (_req, res, next) => {
     try {
       const rows = await query<{ id: string; title: string; alt_text: string; link_url: string; stored_name: string; sort_order: number }>(
@@ -2457,6 +2488,12 @@ export function createApp(): express.Express {
   app.get("/api/v1/app-settings", async (_req, res, next) => {
     try {
       res.json(presentSettings(await loadAppSettings()));
+    } catch (error) { next(error); }
+  });
+
+  app.get("/api/v1/tax-rules", async (_req, res, next) => {
+    try {
+      res.json({ items: await listTaxRules(true) });
     } catch (error) { next(error); }
   });
 

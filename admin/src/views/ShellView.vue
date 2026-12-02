@@ -80,6 +80,7 @@ const groups = computed<NavGroup[]>(() => {
       items: [
         { to: "/income-tax/statistics", label: "Statistics", show: true },
         { to: "/income-tax/articles", label: "Articles", show: true },
+        { to: "/income-tax/rules", label: "Calculator rules", show: session.isAdmin },
       ],
     },
     {
@@ -100,6 +101,7 @@ const groups = computed<NavGroup[]>(() => {
         { to: "/polls", label: "Polls", show: session.isModerator },
         { to: "/announcements", label: "Announcements", show: session.isAdmin },
         { to: "/news", label: "News desk", show: session.isAdmin },
+        { to: "/referrals", label: "Referrals", show: session.isAdmin },
       ],
     },
     {

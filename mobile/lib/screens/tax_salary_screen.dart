@@ -7,6 +7,7 @@ import "../core/widgets.dart";
 import "../finance/calculator_page.dart";
 import "../finance/calculators.dart";
 import "../finance/finance_store.dart";
+import "../finance/tax_rules.dart";
 import "../main.dart";
 import "finance_ledgers.dart";
 import "finance_tools.dart";
@@ -28,7 +29,9 @@ class _TaxSalaryScreenState extends State<TaxSalaryScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final client = AppScope.of(context).client;
       await FinanceStore.instance.load();
+      await TaxRulesStore.instance.load(client);
       await _news();
       if (mounted) setState(() => _ready = true);
     });
@@ -243,10 +246,20 @@ class _TaxSalaryScreenState extends State<TaxSalaryScreen> {
             onTap: () => context.push("/posts/${post["id"]}"),
           ),
         const SizedBox(height: 16),
+        Text("Published by admin", style: Theme.of(context).textTheme.titleMedium),
+        if (TaxRulesStore.instance.items.isEmpty)
+          const Text("No calculator rules are published yet. The phone uses the FY 2025-26 estimate built into the app.")
+        else
+          for (final rule in TaxRulesStore.instance.items) ...[
+            Text("${rule.fyLabel} · ${rule.regime} regime"),
+            if (rule.notes.isNotEmpty) Text(rule.notes),
+            if (rule.sourceUrl.isNotEmpty) _link(rule.sourceName.isEmpty ? rule.sourceUrl : rule.sourceName, rule.sourceUrl),
+          ],
+        const SizedBox(height: 16),
         Text("What changed this year", style: Theme.of(context).textTheme.titleMedium),
-        const Text("• New regime standard deduction ₹75,000."),
-        const Text("• New regime rebate up to ₹12,00,000 taxable income. Marginal relief is not calculated here."),
-        const Text("• New regime slabs start at ₹4,00,000 in this app’s Budget 2025 estimate."),
+        const Text("• New regime standard deduction ₹75,000 unless admin published a different figure."),
+        const Text("• New regime rebate up to ₹12,00,000 taxable income unless a published rule replaces it. Marginal relief is not calculated here."),
+        const Text("• New regime slabs start at ₹4,00,000 in this app’s estimate unless admin published other bands."),
         _link("Union Budget", "https://www.indiabudget.gov.in/"),
         _link("Income Tax India", "https://incometaxindia.gov.in/"),
         const SizedBox(height: 16),

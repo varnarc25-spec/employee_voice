@@ -1,3 +1,5 @@
+import "tax_rules.dart";
+
 class CalcField {
   const CalcField(this.key, this.label, {this.kind = "money", this.initial = 0});
   final String key;
@@ -55,14 +57,20 @@ int _slab(double income, List<(double, double)> bands) {
   return (tax * 1.04).round();
 }
 
+int _taxWith(String regime, double taxable, List<(double, double)> fallback, double defaultRebate) {
+  final published = TaxRulesStore.instance.forRegime(regime);
+  final rebate = published?.rebateLimit ?? defaultRebate;
+  if (taxable <= rebate) return 0;
+  final bands = published?.bands;
+  return _slab(taxable, bands != null && bands.isNotEmpty ? bands : fallback);
+}
+
 int _oldTax(double taxable) {
-  if (taxable <= 500000) return 0;
-  return _slab(taxable, const [(250000, 0), (250000, 0.05), (500000, 0.20), (1000000000, 0.30)]);
+  return _taxWith("old", taxable, const [(250000, 0), (250000, 0.05), (500000, 0.20), (1000000000, 0.30)], 500000);
 }
 
 int _newTax(double taxable) {
-  if (taxable <= 1200000) return 0;
-  return _slab(taxable, const [(400000, 0), (400000, 0.05), (400000, 0.10), (400000, 0.15), (400000, 0.20), (400000, 0.25), (1000000000, 0.30)]);
+  return _taxWith("new", taxable, const [(400000, 0), (400000, 0.05), (400000, 0.10), (400000, 0.15), (400000, 0.20), (400000, 0.25), (1000000000, 0.30)], 1200000);
 }
 
 double n(Map<String, double> i, String key) => i[key] ?? 0;
@@ -83,8 +91,10 @@ final calculatorCatalog = <CalcDef>[
       final pf = (n(i, "basic") * 0.12).round();
       final eighty = pf.clamp(0, 150000);
       final nps = n(i, "nps").clamp(0, 50000);
-      final oldT = (n(i, "gross") - 50000 - n(i, "pt") - eighty - nps).clamp(0, double.infinity);
-      final newT = (n(i, "gross") - 75000).clamp(0, double.infinity);
+      final oldStd = TaxRulesStore.instance.forRegime("old")?.standardDeduction ?? 50000;
+      final newStd = TaxRulesStore.instance.forRegime("new")?.standardDeduction ?? 75000;
+      final oldT = (n(i, "gross") - oldStd - n(i, "pt") - eighty - nps).clamp(0, double.infinity);
+      final newT = (n(i, "gross") - newStd).clamp(0, double.infinity);
       final oldTax = _oldTax(oldT.toDouble());
       final newTax = _newTax(newT.toDouble());
       final oldHome = (n(i, "gross") - pf - n(i, "pt") - oldTax).round();

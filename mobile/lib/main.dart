@@ -35,6 +35,7 @@ class EmployeeVoiceApp extends StatefulWidget {
 
 class _EmployeeVoiceAppState extends State<EmployeeVoiceApp> {
   final _appearance = AppearanceController();
+  late final BrandingController _branding = BrandingController(client: widget.state.client);
 
   late final GoRouter _router = GoRouter(
     initialLocation: "/welcome",
@@ -92,6 +93,7 @@ class _EmployeeVoiceAppState extends State<EmployeeVoiceApp> {
     super.initState();
     widget.state.bootstrap();
     _appearance.load();
+    _branding.load();
   }
 
   @override
@@ -104,19 +106,22 @@ class _EmployeeVoiceAppState extends State<EmployeeVoiceApp> {
   Widget build(BuildContext context) {
     return AppScope(
       state: widget.state,
-      child: AppearanceScope(
-        controller: _appearance,
-        child: AnimatedBuilder(
-          animation: _appearance,
-          builder: (context, _) {
-            return MaterialApp.router(
-              title: "Employee Voice India",
-              theme: buildAppTheme(Brightness.light),
-              darkTheme: buildAppTheme(Brightness.dark),
-              themeMode: _appearance.mode,
-              routerConfig: _router,
-            );
-          },
+      child: BrandingScope(
+        controller: _branding,
+        child: AppearanceScope(
+          controller: _appearance,
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_appearance, _branding]),
+            builder: (context, _) {
+              return MaterialApp.router(
+                title: _branding.appName,
+                theme: buildAppTheme(Brightness.light, _branding),
+                darkTheme: buildAppTheme(Brightness.dark, _branding),
+                themeMode: _appearance.mode,
+                routerConfig: _router,
+              );
+            },
+          ),
         ),
       ),
     );

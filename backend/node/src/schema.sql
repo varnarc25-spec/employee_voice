@@ -2086,6 +2086,23 @@ ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS subtle_color text NOT NULL DEF
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS muted_color text NOT NULL DEFAULT '#eef3f7';
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS border_color text NOT NULL DEFAULT '#d8dee9';
 
+CREATE TABLE IF NOT EXISTS tax_rule_sets (
+  id uuid PRIMARY KEY,
+  fy_label varchar(32) NOT NULL,
+  regime varchar(16) NOT NULL,
+  notes text NOT NULL DEFAULT '',
+  source_name text,
+  source_url text,
+  standard_deduction numeric,
+  rebate_limit numeric,
+  cess_percent numeric,
+  slabs jsonb NOT NULL DEFAULT '[]'::jsonb,
+  published boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_tax_rule_sets_published ON tax_rule_sets (published, regime);
+
 CREATE TABLE IF NOT EXISTS news_fetch_logs (
   id uuid PRIMARY KEY,
   source_id uuid REFERENCES news_sources (id),

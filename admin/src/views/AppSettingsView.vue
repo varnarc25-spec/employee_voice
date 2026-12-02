@@ -96,7 +96,7 @@ async function save(): Promise<void> {
     form.value = { ...saved, logoUrl: saved.logoUrl ?? "", iconUrl: saved.iconUrl ?? "" };
     logoFile.value = null;
     iconFile.value = null;
-    notice.value = "Saved. Colors and icons now apply across the admin and the public site.";
+    notice.value = "Saved. The Android app, admin, and public site pick up name, logo, icon, and colours from this page.";
     window.location.reload();
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : "Could not save app settings.";
@@ -115,7 +115,7 @@ onMounted(() => {
 <template>
   <section>
     <h1>App settings</h1>
-    <p class="banner">Name, icons, and colors used by the admin and the public site. Change them here once.</p>
+    <p class="banner">Name, icons, and colours used by the Android app, the admin, and the public site. Change them here once.</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="notice" class="banner">{{ notice }}</p>
     <form class="card" @submit.prevent="save">

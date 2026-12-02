@@ -554,7 +554,7 @@ class FeedAppBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(
           children: [
-            Image.asset("assets/brand/logo.png", width: 40, height: 40, fit: BoxFit.contain, semanticLabel: "Employee Voice India"),
+            BrandLogo(size: 40),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
@@ -562,13 +562,13 @@ class FeedAppBar extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    "Employee Voice India",
+                    BrandingScope.of(context).appName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: colors.text, fontSize: MediaQuery.sizeOf(context).width < 360 ? 15 : 18, fontWeight: FontWeight.w700),
                   ),
                   if (MediaQuery.sizeOf(context).width >= 340)
-                    Text("Listen · Engage · Empower", style: TextStyle(color: colors.secondary, fontSize: 11, fontWeight: FontWeight.w500, letterSpacing: 0.2, height: 1.2)),
+                    Text(BrandingScope.of(context).tagline, style: TextStyle(color: colors.secondary, fontSize: 11, fontWeight: FontWeight.w500, letterSpacing: 0.2, height: 1.2)),
                 ],
               ),
             ),

@@ -427,14 +427,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           Row(
             children: [
-              Image.asset("assets/brand/logo.png", width: 36, height: 36),
+              const BrandLogo(size: 36),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text("Employee Voice India", style: TextStyle(color: colors.text, fontWeight: FontWeight.w700, fontSize: 15)),
-                    Text("Listen · Engage · Empower", style: TextStyle(color: colors.secondary, fontSize: 12)),
+                    Text(BrandingScope.of(context).appName, style: TextStyle(color: colors.text, fontWeight: FontWeight.w700, fontSize: 15)),
+                    Text(BrandingScope.of(context).tagline, style: TextStyle(color: colors.secondary, fontSize: 12)),
                   ],
                 ),
               ),

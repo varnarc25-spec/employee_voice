@@ -4,6 +4,7 @@ import "package:go_router/go_router.dart";
 import "package:google_sign_in/google_sign_in.dart";
 
 import "../core/app_state.dart";
+import "../core/app_theme.dart";
 import "../main.dart";
 
 const _ink = Color(0xFF102B4A);
@@ -33,7 +34,7 @@ class WelcomeScreen extends StatelessWidget {
             children: [
               const _BrandHeader(),
               SizedBox(height: compact ? 4 : 8),
-              Image(image: const AssetImage("assets/brand/logo.png"), height: logoSize, fit: BoxFit.contain, semanticLabel: "Employee Voice India"),
+              BrandLogo(size: logoSize),
               SizedBox(height: compact ? 6 : 8),
               Text("Your Voice. Your Community.", textAlign: TextAlign.center, style: _poppins(size: compact ? 22 : 24, weight: FontWeight.w700, height: 1.15)),
               const SizedBox(height: 6),
@@ -87,9 +88,9 @@ class _BrandHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Image(image: AssetImage("assets/brand/logo.png"), height: 36, semanticLabel: "Employee Voice India"),
+        const BrandLogo(size: 36),
         const SizedBox(width: 10),
-        Text("Employee Voice India", style: _poppins(size: 16, weight: FontWeight.w600)),
+        Text(BrandingScope.of(context).appName, style: _poppins(size: 16, weight: FontWeight.w600)),
       ],
     );
   }
@@ -292,7 +293,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Image(image: AssetImage("assets/brand/logo.png"), height: 88, fit: BoxFit.contain, semanticLabel: "Employee Voice India"),
+                    const BrandLogo(size: 88),
                     const SizedBox(height: 20),
                     Text("Login", style: _poppins(size: 32, weight: FontWeight.w700, height: 1.1)),
                     const SizedBox(height: 8),
