@@ -38,6 +38,6 @@ jobs:
             cd /root/employee_voice
             git fetch origin
             git checkout main
-            git pull --ff-only origin main
+            git reset --hard origin/main
             docker compose -f infra/docker-compose.vps.yml --env-file infra/.env up -d --build
             docker compose -f infra/docker-compose.vps.yml --env-file infra/.env ps
