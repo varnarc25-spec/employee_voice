@@ -43,5 +43,5 @@ jobs:
             docker compose -f infra/docker-compose.vps.yml --env-file infra/.env ps
             docker compose -f infra/docker-compose.vps.yml --env-file infra/.env logs --tail 80 api
             docker compose -f infra/docker-compose.vps.yml --env-file infra/.env logs --tail 40 admin
-            curl -sS -o /dev/null -w "local-admin %{http_code}\n" --max-time 5 http://127.0.0.1:5174/ || true
-            curl -sS -o /dev/null -w "local-api-via-admin %{http_code}\n" --max-time 5 http://127.0.0.1:5174/api/v1/app-settings || true
+            curl -sS -o /dev/null -w "local-admin %{http_code}\n" --max-time 5 http://127.0.0.1:3000/ || true
+            curl -sS -o /dev/null -w "local-api-via-admin %{http_code}\n" --max-time 5 http://127.0.0.1:3000/api/v1/app-settings || true
