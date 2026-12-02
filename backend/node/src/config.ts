@@ -56,7 +56,6 @@ export const config = {
 
 export function assertProductionConfig(): void {
   if (config.nodeEnv !== "production") return;
-  if (config.phoneProvider !== "msg91") throw new Error("Production requires PHONE_OTP_PROVIDER=msg91.");
   if (config.jwtSecret.length < 32 || config.jwtSecret.includes("dev-only-not-for-production") || config.jwtSecret.includes("change-me")) {
     throw new Error("Set JWT_SIGNING_KEY to at least 32 bytes. Do not use a sample key.");
   }
