@@ -125,7 +125,7 @@ export const categories = ["Salary", "Layoffs", "WorkingHours", "CareerGrowth", 
 export const experienceBands = ["Unspecified", "Y0To2", "Y3To5", "Y6To10", "Y11To15", "Y16Plus"] as const;
 export const industries = ["Unspecified", "SoftwareServices", "ProductIt", "BpoKpo", "Fintech", "Healthtech", "Edtech", "OtherIt"] as const;
 export const reportReasons = ["Harassment", "Spam", "PersonalData", "Misleading", "Safety", "Other"] as const;
-export const adminRoles = ["VerificationReviewer", "Moderator", "Administrator"] as const;
+export const adminRoles = ["VerificationReviewer", "Moderator", "TaxOfficer", "Administrator"] as const;
 
 export const legal = {
   version: "draft-2026-10-16",

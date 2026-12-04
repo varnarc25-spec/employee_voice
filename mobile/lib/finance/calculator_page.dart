@@ -1,9 +1,26 @@
 import "package:flutter/material.dart";
+import "package:go_router/go_router.dart";
 
 import "../core/widgets.dart";
 import "calculators.dart";
 import "finance_store.dart";
 import "tax_rules.dart";
+
+String? _assistanceLabel(String id) {
+  const labels = {
+    "TAX-01": "Need help filing this return?",
+    "TAX-02": "Need help choosing the right tax regime?",
+    "TAX-03": "Need help reconciling this TDS?",
+    "TAX-04": "Want these HRA figures reviewed?",
+    "TAX-06": "Need help with this refund estimate?",
+    "TAX-10": "Want these home-loan deductions reviewed?",
+    "TAX-12": "Want the NPS tax treatment reviewed?",
+    "SAL-01": "Want this take-home figure checked against your tax?",
+    "SAL-02": "Want help understanding how this CTC is taxed?",
+    "SAL-03": "Want this hike reflected in an annual tax plan?",
+  };
+  return labels[id];
+}
 
 class CalculatorPage extends StatefulWidget {
   const CalculatorPage({super.key, required this.calc});
@@ -78,6 +95,15 @@ class _CalculatorPageState extends State<CalculatorPage> {
           const SizedBox(height: 12),
           Text(result.notes),
           if (result.source.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text("Source: ${result.source}")),
+          if (_assistanceLabel(widget.calc.id) != null) ...[
+            const SizedBox(height: 16),
+            Text(_assistanceLabel(widget.calc.id)!),
+            const Text("Optional. The figures above stay on this phone unless you choose to share the headline."),
+            OutlinedButton(
+              onPressed: () => context.push("/tax-centre?kind=calculator&result=${Uri.encodeComponent(result.primary)}"),
+              child: const Text("Request professional assistance"),
+            ),
+          ],
           for (final rule in TaxRulesStore.instance.items)
             if (rule.notes.isNotEmpty)
               Padding(padding: const EdgeInsets.only(top: 8), child: Text("${rule.fyLabel} ${rule.regime}: ${rule.notes}")),

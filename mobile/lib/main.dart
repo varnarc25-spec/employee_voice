@@ -13,6 +13,7 @@ import "screens/involved_screen.dart";
 import "screens/my_state_screen.dart";
 import "screens/polls_screen.dart";
 import "screens/referrals_screen.dart";
+import "screens/tax_centre_screen.dart";
 import "screens/tax_salary_screen.dart";
 
 class AppScope extends InheritedNotifier<AppState> {
@@ -71,6 +72,13 @@ class _EmployeeVoiceAppState extends State<EmployeeVoiceApp> {
             builder: (context, state) => PostScreen(postId: state.pathParameters["id"]!),
           ),
           GoRoute(path: "/tax", builder: (context, state) => const TaxSalaryScreen()),
+          GoRoute(
+            path: "/tax-centre",
+            builder: (context, state) => TaxCentreScreen(
+              kind: state.uri.queryParameters["kind"] ?? "filing",
+              resultSummary: state.uri.queryParameters["result"] ?? "",
+            ),
+          ),
           GoRoute(path: "/polls", builder: (context, state) => const PollsScreen()),
           GoRoute(path: "/state", builder: (context, state) => const MyStateScreen()),
           GoRoute(path: "/involved", builder: (context, state) => const InvolvedScreen()),

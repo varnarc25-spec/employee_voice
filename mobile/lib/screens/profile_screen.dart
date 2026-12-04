@@ -1386,17 +1386,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
               setSheet(() {});
             }
 
-            Widget menu(String label, int? value, List<_PlaceOption> options, ValueChanged<int?> onChanged) {
+            Widget menu(String label, int? value, List<_PlaceOption> options, ValueChanged<int?> onChanged, {String? emptyHint}) {
               final selected = options.any((option) => option.code == value) ? value : null;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: DropdownButtonFormField<int>(
-                  key: ValueKey("$label-$selected-${options.length}"),
-                  initialValue: selected,
-                  isExpanded: true,
-                  decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
-                  items: [for (final option in options) DropdownMenuItem(value: option.code, child: Text(option.name))],
-                  onChanged: options.isEmpty ? null : onChanged,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    DropdownButtonFormField<int>(
+                      key: ValueKey("$label-$selected-${options.length}"),
+                      initialValue: selected,
+                      isExpanded: true,
+                      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+                      items: [for (final option in options) DropdownMenuItem(value: option.code, child: Text(option.name))],
+                      onChanged: options.isEmpty ? null : onChanged,
+                    ),
+                    if (options.isEmpty && emptyHint != null)
+                      Padding(padding: const EdgeInsets.only(top: 4), child: Text(emptyHint, style: const TextStyle(fontSize: 12))),
+                  ],
                 ),
               );
             }
@@ -1421,7 +1428,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       villageName = null;
                       search.clear();
                       await refreshVillages();
-                    }),
+                    }, emptyHint: districtCode == null ? null : "No sub-districts are stored for this district yet."),
                     TextField(
                       controller: search,
                       decoration: const InputDecoration(labelText: "Search villages", border: OutlineInputBorder()),
@@ -1434,7 +1441,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         villageCode = value;
                         villageName = match.isEmpty ? null : match.first.name;
                       });
-                    }),
+                    }, emptyHint: subCode == null ? null : "No villages are stored for this sub-district yet."),
                     FilledButton(
                       onPressed: () {
                         final picked = [stateCode, districtCode, subCode, villageCode];

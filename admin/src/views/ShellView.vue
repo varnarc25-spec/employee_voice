@@ -81,6 +81,7 @@ const groups = computed<NavGroup[]>(() => {
         { to: "/income-tax/statistics", label: "Statistics", show: true },
         { to: "/income-tax/articles", label: "Articles", show: true },
         { to: "/income-tax/rules", label: "Calculator rules", show: session.isAdmin },
+        { to: "/tax-services", label: "Tax services", show: session.isTax },
       ],
     },
     {

@@ -10,6 +10,7 @@ import { assertPollEligibility, attachPollPlatform } from "./poll-platform.js";
 import { attachSignupReferral, createInvite, listMyReferrals } from "./referrals.js";
 import { createTaxRule, listAdminReferrals, listTaxRules, publishTaxRule, updateTaxRule } from "./tax_rules.js";
 import { attachNewsRoutes, safePublicUrl } from "./news.js";
+import { attachTaxServices } from "./tax-services.js";
 import { aggregateQuestion, applyLanguage, insertConfiguredPoll, POLL_FORMATS, validateAnswers, type PollAnswer, type PollConfig } from "./poll-engine.js";
 import { config } from "./config.js";
 import { exec, one, query } from "./db.js";
@@ -2638,6 +2639,7 @@ export function createApp(): express.Express {
     } catch (error) { next(error); }
   });
 
+  attachTaxServices(authed, admin, requireRole);
   app.use("/api/v1", authed);
   app.use("/api/v1/admin", admin);
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {

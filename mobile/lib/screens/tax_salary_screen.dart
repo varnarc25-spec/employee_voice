@@ -55,7 +55,11 @@ class _TaxSalaryScreenState extends State<TaxSalaryScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text("Tax & Salary"),
-          actions: const [JoinUsAction(), AlertsAction()],
+          actions: [
+            TextButton(onPressed: () => context.push("/tax-centre"), child: const Text("Tax Centre")),
+            const JoinUsAction(),
+            const AlertsAction(),
+          ],
           bottom: TabBar(
             isScrollable: true,
             indicatorColor: colors.saffron,

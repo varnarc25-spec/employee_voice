@@ -24,9 +24,9 @@ export async function exec(text: string, params: unknown[] = []): Promise<number
 }
 
 export async function migrate(): Promise<void> {
-  const schemaPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.sql");
-  const sql = fs.readFileSync(schemaPath, "utf8");
-  await pool.query(sql);
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  await pool.query(fs.readFileSync(path.join(dir, "schema.sql"), "utf8"));
+  await pool.query(fs.readFileSync(path.join(dir, "lgd-subdistricts.sql"), "utf8"));
 }
 
 export async function nextSequence(): Promise<string> {

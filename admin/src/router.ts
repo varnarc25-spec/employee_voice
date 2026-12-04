@@ -30,6 +30,7 @@ import IncomeTaxArticlesView from "./views/IncomeTaxArticlesView.vue";
 import NewsDeskView from "./views/NewsDeskView.vue";
 import ReferralsView from "./views/ReferralsView.vue";
 import TaxRulesView from "./views/TaxRulesView.vue";
+import TaxServicesView from "./views/TaxServicesView.vue";
 
 const router = createRouter({
   history: createWebHistory(),
@@ -55,6 +56,7 @@ const router = createRouter({
         { path: "income-tax/statistics", component: IncomeTaxStatisticsView },
         { path: "income-tax/articles", component: IncomeTaxArticlesView },
         { path: "income-tax/rules", component: TaxRulesView },
+        { path: "tax-services", component: TaxServicesView },
         { path: "referrals", component: ReferralsView },
         { path: "verifications", component: VerificationsView },
         { path: "moderation", component: ModerationView },

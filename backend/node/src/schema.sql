@@ -2109,6 +2109,46 @@ CREATE TABLE IF NOT EXISTS tax_rule_sets (
 );
 CREATE INDEX IF NOT EXISTS ix_tax_rule_sets_published ON tax_rule_sets (published, regime);
 
+CREATE TABLE IF NOT EXISTS tax_service_packages (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  summary text NOT NULL,
+  price_label text NOT NULL,
+  sort_order integer NOT NULL
+);
+
+INSERT INTO tax_service_packages (id, name, summary, price_label, sort_order) VALUES
+  ('salaried', 'Salaried employee filing', 'Salary, interest and the standard deduction.', '₹499 onwards', 1),
+  ('investments', 'Capital gains and investments', 'Shares, mutual funds and other investments.', '₹1,499 onwards', 2),
+  ('foreign', 'Foreign income and RSUs', 'Specialist help for foreign income, RSUs, ESOPs or foreign assets.', 'Request a quote', 3)
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS tax_service_leads (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  kind varchar(40) NOT NULL,
+  package_id text REFERENCES tax_service_packages (id),
+  status varchar(40) NOT NULL DEFAULT 'New',
+  contact_name varchar(120) NOT NULL,
+  phone varchar(20) NOT NULL,
+  note varchar(1000) NOT NULL DEFAULT '',
+  share_results boolean NOT NULL DEFAULT false,
+  result_summary varchar(500),
+  consent_version varchar(40) NOT NULL,
+  assigned_to uuid REFERENCES users (id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_tax_service_leads_status ON tax_service_leads (status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS tax_lead_notes (
+  id uuid PRIMARY KEY,
+  lead_id uuid NOT NULL REFERENCES tax_service_leads (id) ON DELETE CASCADE,
+  actor_id uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  body varchar(1000) NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS news_fetch_logs (
   id uuid PRIMARY KEY,
   source_id uuid REFERENCES news_sources (id),

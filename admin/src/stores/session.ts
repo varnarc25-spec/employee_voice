@@ -13,6 +13,8 @@ export const useSession = defineStore("session", {
       state.me?.roles.includes("moderator") || state.me?.roles.includes("administrator") || false,
     isReviewer: (state) =>
       state.me?.roles.includes("verificationReviewer") || state.me?.roles.includes("administrator") || false,
+    isTax: (state) =>
+      state.me?.roles.includes("taxOfficer") || state.me?.roles.includes("administrator") || false,
   },
   actions: {
     async load(): Promise<void> {
