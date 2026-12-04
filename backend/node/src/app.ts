@@ -3099,7 +3099,9 @@ async function villageElection(villageCode: number): Promise<{
             state_lgd_code, ac_no, kind, year, election_name, constituency_name, winner_name, party
      FROM constituency_election_results
      WHERE constituency_name IS NOT NULL
-       AND regexp_replace(lower(constituency_name), '[^a-z0-9]+', '', 'g') = ANY($1::text[])
+       AND regexp_replace(lower(constituency_name), '[^a-z0-9]+', '', 'g') LIKE ANY(
+         SELECT '%' || key || '%' FROM unnest($1::text[]) AS key WHERE length(key) >= 6
+       )
      ORDER BY state_lgd_code, ac_no, year DESC`,
     [names.flatMap((name) => compactPlaceKeys(name))],
   );
