@@ -30,6 +30,10 @@ export async function migrate(): Promise<void> {
   if (Number(count?.n ?? 0) === 0) {
     await pool.query(fs.readFileSync(path.join(dir, "lgd-subdistricts.sql"), "utf8"));
   }
+  const villages = await one<{ n: string }>("SELECT count(*)::text AS n FROM lgd_villages");
+  if (Number(villages?.n ?? 0) === 0) {
+    await pool.query(fs.readFileSync(path.join(dir, "lgd-villages.sql"), "utf8"));
+  }
 }
 
 export async function nextSequence(): Promise<string> {
