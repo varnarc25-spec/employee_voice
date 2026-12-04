@@ -2858,6 +2858,16 @@ async function listPolls(userId: string, filter: { language?: string; q?: string
   return items;
 }
 
+function compactPlaceKeys(value: string): string[] {
+  const key = placeKey(value).replace(/ /g, "");
+  if (key.length < 4) return [];
+  const keys = new Set([key]);
+  for (const vowel of ["a", "e", "i", "o", "u"]) {
+    for (let index = 1; index < key.length; index += 1) keys.add(`${key.slice(0, index)}${vowel}${key.slice(index)}`);
+  }
+  return [...keys];
+}
+
 function placeKey(value: string): string {
   return value.toLowerCase().replace(/&/g, " and ").replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
 }
@@ -3074,7 +3084,21 @@ async function villageElection(villageCode: number): Promise<{
      SELECT ac_no, constituency_name AS ac_name FROM constituency_election_results WHERE state_lgd_code = $1 AND constituency_name IS NOT NULL`,
     [place.state_lgd_code],
   );
-  const candidates = pickConstituencies(segments, [place.sub_name, place.village_name]);
+  const names = [place.sub_name, place.village_name];
+  let candidates = pickConstituencies(segments, names);
+  if (candidates.length === 0) {
+    const named = await query<{ ac_no: number; ac_name: string }>(
+      `SELECT ac_no, constituency_name AS ac_name
+       FROM constituency_election_results
+       WHERE constituency_name IS NOT NULL
+         AND (
+           state_lgd_code = $1
+           OR regexp_replace(lower(constituency_name), '[^a-z0-9]+', '', 'g') = ANY($2::text[])
+         )`,
+      [place.state_lgd_code, names.flatMap((name) => compactPlaceKeys(name))],
+    );
+    candidates = pickConstituencies(named, names);
+  }
   if (candidates.length === 0) return empty;
   let constituency = candidates[0];
   let result: {

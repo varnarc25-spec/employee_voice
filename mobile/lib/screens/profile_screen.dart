@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:flutter/material.dart";
+import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:go_router/go_router.dart";
 import "package:image_picker/image_picker.dart";
 
@@ -61,6 +62,8 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  static const _cacheKey = "profile_cache_v1";
+  final _cache = const FlutterSecureStorage();
   final _page = PageController();
   int _tab = 0;
   bool _loading = true;
@@ -86,6 +89,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int? _districtCode;
   int? _subDistrictCode;
   int? _villageCode;
+  String? _stateName;
+  String? _districtName;
+  String? _subDistrictName;
   String? _villageName;
   bool _electionLoading = false;
   bool _electionLoaded = false;
@@ -121,7 +127,90 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
+  int? _asInt(Object? value) => value is int ? value : value is num ? value.toInt() : null;
+
+  Future<bool> _showLocalProfile() async {
+    final raw = await _cache.read(key: _cacheKey);
+    if (raw == null || raw.isEmpty || !mounted) return false;
+    final saved = jsonDecode(raw);
+    if (saved is! Map) return false;
+    final profile = Map<String, dynamic>.from(saved);
+    _name = profile["displayName"] as String? ?? _name;
+    _city = profile["city"] as String? ?? "";
+    _bio = profile["bio"] as String? ?? "";
+    _language = profile["preferredLanguage"] as String? ?? "en";
+    _photoUrl = profile["photoUrl"] as String?;
+    _experience = profile["experienceBand"] as String? ?? _experience;
+    _industry = profile["industry"] as String? ?? _industry;
+    _verification = profile["verification"] as String? ?? _verification;
+    _email = profile["email"] as String?;
+    _phone = profile["phone"] as String?;
+    _createdAt = profile["createdAt"] as String?;
+    _stateCode = _asInt(profile["stateCode"]);
+    _districtCode = _asInt(profile["districtCode"]);
+    _subDistrictCode = _asInt(profile["subDistrictCode"]);
+    _villageCode = _asInt(profile["villageCode"]);
+    _stateName = profile["stateName"] as String?;
+    _districtName = profile["districtName"] as String?;
+    _subDistrictName = profile["subDistrictName"] as String?;
+    _villageName = profile["villageName"] as String?;
+    final election = profile["election"];
+    if (election is Map) _applyElection(Map<String, dynamic>.from(election));
+    _electionLoaded = true;
+    return true;
+  }
+
+  Map<String, dynamic> _localProfile() {
+    return {
+      "displayName": _name,
+      "city": _city,
+      "bio": _bio,
+      "preferredLanguage": _language,
+      "photoUrl": _photoUrl,
+      "experienceBand": _experience,
+      "industry": _industry,
+      "verification": _verification,
+      "email": _email,
+      "phone": _phone,
+      "createdAt": _createdAt,
+      "stateCode": _stateCode,
+      "districtCode": _districtCode,
+      "subDistrictCode": _subDistrictCode,
+      "villageCode": _villageCode,
+      "stateName": _stateName ?? _placeName(_states, _stateCode),
+      "districtName": _districtName ?? _placeName(_districts, _districtCode),
+      "subDistrictName": _subDistrictName ?? _placeName(_subDistricts, _subDistrictCode),
+      "villageName": _villageName,
+      "election": {
+        "matched": _electionMatched,
+        "message": _electionMessage,
+        "election": _electionName,
+        "year": _electionYear,
+        "constituencyName": _constituency,
+        "constituencyNumber": _constituencyNumber,
+        "winner": _winner,
+        "party": _winnerParty,
+        "nominees": [for (final person in _nominees) {"name": person.name, "party": person.party, "votes": person.votes}],
+      },
+    };
+  }
+
+  Future<void> _storeLocalProfile() async {
+    _stateName = _placeName(_states, _stateCode) ?? _stateName;
+    _districtName = _placeName(_districts, _districtCode) ?? _districtName;
+    _subDistrictName = _placeName(_subDistricts, _subDistrictCode) ?? _subDistrictName;
+    await _cache.write(key: _cacheKey, value: jsonEncode(_localProfile()));
+  }
+
   Future<void> _load() async {
+    if (await _showLocalProfile()) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    await _loadFromServer();
+  }
+
+  Future<void> _loadFromServer() async {
     final state = AppScope.of(context);
     setState(() {
       _loading = true;
@@ -163,8 +252,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (_stateCode != null) await _loadDistricts(keepChildren: true);
       if (_districtCode != null) await _loadSubDistricts(keepChildren: true);
       if (_subDistrictCode != null) await _loadVillages("");
-      _electionLoaded = false;
-      if (mounted) setState(() => _verification = verification["status"] as String? ?? "unverified");
+      _verification = verification["status"] as String? ?? "unverified";
+      if (_villageCode != null) {
+        await _loadElection();
+      } else {
+        _clearElection();
+        _electionLoaded = true;
+      }
+      await _storeLocalProfile();
+      if (mounted) setState(() {});
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     } finally {
@@ -258,34 +354,45 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (_) {}
   }
 
+  void _applyElection(Map<String, dynamic> body) {
+    _electionLoaded = true;
+    _electionMatched = body["matched"] == true;
+    _electionMessage = body["message"] as String?;
+    _electionName = body["election"] as String?;
+    _electionYear = _asInt(body["year"]);
+    _constituency = body["constituencyName"] as String?;
+    _constituencyNumber = _asInt(body["constituencyNumber"]);
+    _winner = body["winner"] as String?;
+    _winnerParty = body["party"] as String?;
+    _nominees = (body["nominees"] as List? ?? []).whereType<Map>().map((person) {
+      final votes = person["votes"];
+      return _Nominee(
+        name: person["name"] as String? ?? "",
+        party: person["party"] as String? ?? "",
+        votes: votes is num ? votes : null,
+      );
+    }).where((person) => person.name.trim().isNotEmpty).toList();
+  }
+
+  Future<void> _refreshStoredElection() async {
+    await _loadElection();
+    if (_electionMatched) await _storeLocalProfile();
+  }
+
   Future<void> _loadElection() async {
-    if (_villageCode == null) {
+    final requested = _villageCode;
+    if (requested == null) {
       _clearElection();
       _electionLoaded = true;
+      if (mounted) setState(() {});
       return;
     }
     final state = AppScope.of(context);
     if (mounted) setState(() => _electionLoading = true);
     try {
-      final body = await state.client.get("/api/v1/locations/villages/$_villageCode/election", bearer: state.access);
-      if (!mounted) return;
-      _electionLoaded = true;
-      _electionMatched = body["matched"] == true;
-      _electionMessage = body["message"] as String?;
-      _electionName = body["election"] as String?;
-      _electionYear = body["year"] as int?;
-      _constituency = body["constituencyName"] as String?;
-      _constituencyNumber = body["constituencyNumber"] as int?;
-      _winner = body["winner"] as String?;
-      _winnerParty = body["party"] as String?;
-      _nominees = (body["nominees"] as List? ?? []).whereType<Map>().map((person) {
-        final votes = person["votes"];
-        return _Nominee(
-          name: person["name"] as String? ?? "",
-          party: person["party"] as String? ?? "",
-          votes: votes is num ? votes : null,
-        );
-      }).where((person) => person.name.trim().isNotEmpty).toList();
+      final body = await state.client.get("/api/v1/locations/villages/$requested/election", bearer: state.access);
+      if (!mounted || _villageCode != requested) return;
+      _applyElection(body);
     } catch (error) {
       if (!mounted) return;
       _electionLoaded = true;
@@ -312,6 +419,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
       "subDistrictCode": _subDistrictCode,
       "villageCode": _villageCode,
     }, bearer: state.access);
+    final me = await state.client.get("/api/v1/me", bearer: state.access);
+    final profile = me["profile"] as Map<String, dynamic>? ?? {};
+    final location = profile["location"] as Map<String, dynamic>? ?? {};
+    _name = profile["displayName"] as String? ?? _name;
+    _city = profile["city"] as String? ?? "";
+    _bio = profile["bio"] as String? ?? "";
+    _language = profile["preferredLanguage"] as String? ?? _language;
+    _photoUrl = profile["photoUrl"] as String?;
+    _experience = profile["experienceBand"] as String? ?? _experience;
+    _industry = profile["industry"] as String? ?? _industry;
+    _stateCode = _asInt(location["stateCode"]);
+    _districtCode = _asInt(location["districtCode"]);
+    _subDistrictCode = _asInt(location["subDistrictCode"]);
+    _villageCode = _asInt(location["villageCode"]);
+    _stateName = location["stateName"] as String?;
+    _districtName = location["districtName"] as String?;
+    _subDistrictName = location["subDistrictName"] as String?;
+    _villageName = location["villageName"] as String?;
+    await _loadElection();
+    await _storeLocalProfile();
   }
 
   Future<void> _ensurePrefs() async {
@@ -342,9 +469,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void _selectTab(int index) {
     setState(() => _tab = index);
     _page.animateToPage(index, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
-    if (index == 1 && !_electionLoaded) {
-      _loadElection();
+    if (index == 1) {
       _loadCivic();
+      if (!_electionMatched) _refreshStoredElection();
     }
     if (index == 3) _ensurePrefs();
   }
@@ -398,10 +525,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   controller: _page,
                   onPageChanged: (index) {
                     setState(() => _tab = index);
-                    if (index == 1 && !_electionLoaded) {
-      _loadElection();
-      _loadCivic();
-    }
+                    if (index == 1) {
+                      _loadCivic();
+                      if (!_electionMatched) _refreshStoredElection();
+                    }
                     if (index == 3) _ensurePrefs();
                   },
                   children: [
@@ -459,7 +586,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _summary(AppColors colors) {
-    final stateName = _placeName(_states, _stateCode);
+    final stateName = _stateName ?? _placeName(_states, _stateCode);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -621,9 +748,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           onEdit: _editLocation,
           child: Column(
             children: [
-              _row(colors, "State", _placeName(_states, _stateCode) ?? "—"),
-              _row(colors, "District", _placeName(_districts, _districtCode) ?? "—"),
-              _row(colors, "Sub-district", _placeName(_subDistricts, _subDistrictCode) ?? "—"),
+              _row(colors, "State", _stateName ?? _placeName(_states, _stateCode) ?? "—"),
+              _row(colors, "District", _districtName ?? _placeName(_districts, _districtCode) ?? "—"),
+              _row(colors, "Sub-district", _subDistrictName ?? _placeName(_subDistricts, _subDistrictCode) ?? "—"),
               _row(colors, "Village", _villageName ?? "—"),
             ],
           ),
@@ -673,7 +800,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           icon: Icons.account_balance_outlined,
           child: Column(
             children: [
-              _row(colors, "State", _placeName(_states, _stateCode) ?? "—"),
+              _row(colors, "State", _stateName ?? _placeName(_states, _stateCode) ?? "—"),
               _row(colors, "Assembly", _constituency ?? "Not available"),
               _row(colors, "Number", _constituencyNumber?.toString() ?? "Not available"),
               _row(colors, "Election", [_electionName, _electionYear?.toString()].whereType<String>().where((part) => part.isNotEmpty).join(", ")),
@@ -1149,7 +1276,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _empty(AppColors colors, String message) {
-    return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(message, textAlign: TextAlign.center, style: TextStyle(color: colors.secondary))));
+    return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(message, textAlign: TextAlign.center, style: TextStyle(color: colors.text, fontSize: 15, height: 1.4))));
   }
 
   ImageProvider? _photoImage() {
@@ -1348,7 +1475,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     var districts = List<_PlaceOption>.from(_districts);
     var subs = List<_PlaceOption>.from(_subDistricts);
     var villages = List<_PlaceOption>.from(_villages);
-    final search = TextEditingController();
+    var villageHint = "No villages are stored for this sub-district yet.";
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -1381,8 +1508,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
             Future<void> refreshVillages() async {
               _subDistrictCode = subCode;
-              await _loadVillages(search.text);
-              villages = List.of(_villages);
+              try {
+                await _loadVillages("");
+                villages = List.of(_villages);
+                villageHint = villages.isEmpty ? "No villages are stored for this sub-district yet." : "";
+              } catch (_) {
+                villages = [];
+                villageHint = "Villages did not load. Try again.";
+              }
               setSheet(() {});
             }
 
@@ -1426,27 +1559,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       subCode = value;
                       villageCode = null;
                       villageName = null;
-                      search.clear();
                       await refreshVillages();
                     }, emptyHint: districtCode == null ? null : "No sub-districts are stored for this district yet."),
-                    TextField(
-                      controller: search,
-                      decoration: const InputDecoration(labelText: "Search villages", border: OutlineInputBorder()),
-                      onSubmitted: (_) => refreshVillages(),
-                    ),
-                    const SizedBox(height: 12),
                     menu("Village", villageCode, villages, (value) {
                       final match = villages.where((item) => item.code == value);
                       setSheet(() {
                         villageCode = value;
                         villageName = match.isEmpty ? null : match.first.name;
                       });
-                    }, emptyHint: subCode == null ? null : "No villages are stored for this sub-district yet."),
+                    }, emptyHint: subCode == null ? null : villageHint),
                     FilledButton(
                       onPressed: () {
-                        final picked = [stateCode, districtCode, subCode, villageCode];
-                        if (picked.any((code) => code != null) && picked.any((code) => code == null)) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Choose a state, district, sub-district, and village.")));
+                        final missing = <String>[
+                          if (stateCode == null) "Choose a state.",
+                          if (districtCode == null) "Choose a district.",
+                          if (subCode == null) "Choose a sub-district.",
+                          if (villageCode == null) "Choose a village.",
+                        ];
+                        if (missing.isNotEmpty && missing.length < 4) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(missing.join("\n"))));
                           return;
                         }
                         Navigator.pop(context, true);
@@ -1461,7 +1592,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         );
       },
     );
-    search.dispose();
     if (saved == true) {
       _stateCode = stateCode;
       _districtCode = districtCode;
@@ -1473,7 +1603,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _villages = villages;
       try {
         await _saveProfile();
-        _electionLoaded = false;
         if (mounted) {
           setState(() {});
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Location saved.")));
