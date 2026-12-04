@@ -61,6 +61,16 @@ const iconFile = ref<File | null>(null);
 const error = ref("");
 const notice = ref("");
 const saving = ref(false);
+const swatches = [
+  { key: "primary" as const, label: "Primary" },
+  { key: "accent" as const, label: "Accent" },
+  { key: "background" as const, label: "Background" },
+  { key: "surface" as const, label: "Surface" },
+  { key: "text" as const, label: "Text" },
+  { key: "subtle" as const, label: "Muted text" },
+  { key: "muted" as const, label: "Muted surface" },
+  { key: "border" as const, label: "Border" },
+];
 
 function absolute(url: string | null): string {
   if (!url) return "";
@@ -129,39 +139,102 @@ onMounted(() => {
 </script>
 
 <template>
-  <section>
-    <h1>App settings</h1>
-    <p class="banner">Branding and sign-in keys for this installation. Each buyer sets their own Google, LinkedIn, and MSG91 values here. Secrets are not shown after save.</p>
+  <section class="settings">
+    <header class="settings-head">
+      <div>
+        <h1>App settings</h1>
+        <p>Branding and sign-in keys for this installation. Secrets are not shown again after you save.</p>
+      </div>
+      <button type="button" :disabled="saving" @click="save">{{ saving ? "Saving…" : "Save settings" }}</button>
+    </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="notice" class="banner">{{ notice }}</p>
-    <form class="card" @submit.prevent="save">
-      <label>Application name<input v-model="form.appName" maxlength="80" required /></label>
-      <label>Tagline<input v-model="form.tagline" maxlength="160" /></label>
-      <label>Support email<input v-model="form.supportEmail" type="email" maxlength="160" /></label>
-      <label>Public website<input v-model="form.websiteUrl" type="url" maxlength="300" placeholder="https://" /></label>
-      <label>Logo URL<input v-model="form.logoUrl" placeholder="https:// or leave blank and upload" /></label>
-      <label>Upload logo<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" @change="pick($event, 'logo')" /></label>
-      <img v-if="form.logoUrl" :src="absolute(form.logoUrl)" alt="" style="height: 48px; background: #fff" />
-      <label>Icon URL<input v-model="form.iconUrl" placeholder="Favicon or app icon" /></label>
-      <label>Upload icon<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" @change="pick($event, 'icon')" /></label>
-      <img v-if="form.iconUrl" :src="absolute(form.iconUrl)" alt="" style="height: 32px; background: #fff" />
-      <label>Primary<input v-model="form.colors.primary" type="color" /></label>
-      <label>Accent<input v-model="form.colors.accent" type="color" /></label>
-      <label>Background<input v-model="form.colors.background" type="color" /></label>
-      <label>Surface<input v-model="form.colors.surface" type="color" /></label>
-      <label>Text<input v-model="form.colors.text" type="color" /></label>
-      <label>Muted text<input v-model="form.colors.subtle" type="color" /></label>
-      <label>Muted surface<input v-model="form.colors.muted" type="color" /></label>
-      <label>Border<input v-model="form.colors.border" type="color" /></label>
-      <h2>Sign-in providers</h2>
-      <p class="banner">Create these in Google Cloud, LinkedIn, and MSG91 for that customer. The Android app uses the first Google web client id as the server client id.</p>
-      <label>Google web client ids<textarea v-model="form.googleClientIds" rows="3" placeholder="….apps.googleusercontent.com" /></label>
-      <label>LinkedIn client id<input v-model="form.linkedInClientId" maxlength="120" /></label>
-      <label>LinkedIn redirect URI<input v-model="form.linkedInRedirectUri" maxlength="300" placeholder="https://your-host/auth/linkedin/callback" /></label>
-      <label>LinkedIn client secret<input v-model="form.linkedInClientSecret" type="password" :placeholder="form.linkedInSecretSet ? 'Saved. Leave blank to keep.' : 'Paste secret'" autocomplete="new-password" /></label>
-      <label>MSG91 template id<input v-model="form.msg91TemplateId" maxlength="80" /></label>
-      <label>MSG91 auth key<input v-model="form.msg91AuthKey" type="password" :placeholder="form.msg91KeySet ? 'Saved. Leave blank to keep.' : 'Paste auth key'" autocomplete="new-password" /></label>
-      <button type="submit" :disabled="saving">{{ saving ? "Saving…" : "Save settings" }}</button>
+    <form @submit.prevent="save">
+      <div class="settings-grid">
+        <section class="card">
+          <h2>Identity</h2>
+          <label>Application name<input v-model="form.appName" maxlength="80" required /></label>
+          <label>Tagline<input v-model="form.tagline" maxlength="160" /></label>
+          <label>Support email<input v-model="form.supportEmail" type="email" maxlength="160" /></label>
+          <label>Public website<input v-model="form.websiteUrl" type="url" maxlength="300" placeholder="https://" /></label>
+        </section>
+        <section class="card preview" :style="{ background: form.colors.background, color: form.colors.text, borderColor: form.colors.border }">
+          <div class="preview-bar" :style="{ background: form.colors.primary, color: '#fff' }">
+            <img v-if="form.logoUrl" :src="absolute(form.logoUrl)" alt="" />
+            <strong>{{ form.appName || "Application name" }}</strong>
+          </div>
+          <p :style="{ color: form.colors.subtle }">{{ form.tagline || "Tagline" }}</p>
+          <span class="preview-chip" :style="{ background: form.colors.accent }">Accent</span>
+        </section>
+        <section class="card">
+          <h2>Logo and icon</h2>
+          <div class="asset">
+            <img v-if="form.logoUrl" :src="absolute(form.logoUrl)" alt="" />
+            <div>
+              <label>Logo URL<input v-model="form.logoUrl" placeholder="https:// or upload a file" /></label>
+              <label>Upload logo<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" @change="pick($event, 'logo')" /></label>
+            </div>
+          </div>
+          <div class="asset">
+            <img v-if="form.iconUrl" class="icon" :src="absolute(form.iconUrl)" alt="" />
+            <div>
+              <label>Icon URL<input v-model="form.iconUrl" placeholder="Favicon or app icon" /></label>
+              <label>Upload icon<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" @change="pick($event, 'icon')" /></label>
+            </div>
+          </div>
+        </section>
+        <section class="card">
+          <h2>Colours</h2>
+          <div class="swatches">
+            <label v-for="swatch in swatches" :key="swatch.key">
+              {{ swatch.label }}
+              <span class="swatch">
+                <input v-model="form.colors[swatch.key]" type="color" />
+                <input v-model="form.colors[swatch.key]" maxlength="7" />
+              </span>
+            </label>
+          </div>
+        </section>
+      </div>
+      <section class="card">
+        <h2>Sign-in providers</h2>
+        <p class="hint">Create these in Google Cloud, LinkedIn, and MSG91. The Android app uses the first Google web client id.</p>
+        <div class="provider-grid">
+          <label>Google web client ids<textarea v-model="form.googleClientIds" rows="4" placeholder="….apps.googleusercontent.com" /></label>
+          <div>
+            <label>LinkedIn client id<input v-model="form.linkedInClientId" maxlength="120" /></label>
+            <label>LinkedIn redirect URI<input v-model="form.linkedInRedirectUri" maxlength="300" placeholder="https://your-host/auth/linkedin/callback" /></label>
+            <label>LinkedIn client secret<input v-model="form.linkedInClientSecret" type="password" :placeholder="form.linkedInSecretSet ? 'Saved. Leave blank to keep.' : 'Paste secret'" autocomplete="new-password" /></label>
+          </div>
+          <div>
+            <label>MSG91 template id<input v-model="form.msg91TemplateId" maxlength="80" /></label>
+            <label>MSG91 auth key<input v-model="form.msg91AuthKey" type="password" :placeholder="form.msg91KeySet ? 'Saved. Leave blank to keep.' : 'Paste auth key'" autocomplete="new-password" /></label>
+          </div>
+        </div>
+      </section>
     </form>
   </section>
 </template>
+
+<style scoped>
+.settings-head { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; }
+.settings-head p { margin-top: 0; color: var(--varnarc-subtle); max-width: 40rem; }
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.preview { min-height: 10rem; }
+.preview-bar { display: flex; align-items: center; gap: 0.6rem; margin: -1rem -1rem 1rem; padding: 0.8rem 1rem; border-radius: 8px 8px 0 0; }
+.preview-bar img, .asset img { height: 36px; width: auto; background: #fff; }
+.preview-chip { display: inline-block; color: #fff; border-radius: 999px; padding: 0.2rem 0.7rem; font-size: 0.8rem; }
+.asset { display: flex; gap: 0.75rem; align-items: flex-start; }
+.asset .icon { height: 32px; }
+.swatches { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1rem; }
+.swatch { display: flex; gap: 0.4rem; align-items: center; }
+.swatch input[type="color"] { width: 2.5rem; min-width: 2.5rem; padding: 0.15rem; }
+.swatch input[type="text"], .swatch input:not([type="color"]) { max-width: none; }
+.provider-grid { display: grid; grid-template-columns: 1.2fr 1fr 0.8fr; gap: 1rem; }
+.provider-grid textarea, .provider-grid input, .card input, .card textarea { max-width: none; }
+.hint { color: var(--varnarc-subtle); margin-top: 0; }
+.settings h2 { margin: 0 0 0.25rem; font-size: 1rem; }
+@media (max-width: 900px) {
+  .settings-grid, .provider-grid, .swatches { grid-template-columns: 1fr; }
+}
+</style>
