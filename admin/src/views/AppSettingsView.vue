@@ -58,6 +58,8 @@ const form = ref<AppSettings>({
 });
 const logoFile = ref<File | null>(null);
 const iconFile = ref<File | null>(null);
+const logoPreview = ref("");
+const iconPreview = ref("");
 const error = ref("");
 const notice = ref("");
 const saving = ref(false);
@@ -86,8 +88,15 @@ async function load(): Promise<void> {
 function pick(event: Event, target: "logo" | "icon"): void {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0] ?? null;
-  if (target === "logo") logoFile.value = file;
-  else iconFile.value = file;
+  if (target === "logo") {
+    if (logoPreview.value.startsWith("blob:")) URL.revokeObjectURL(logoPreview.value);
+    logoFile.value = file;
+    logoPreview.value = file ? URL.createObjectURL(file) : "";
+  } else {
+    if (iconPreview.value.startsWith("blob:")) URL.revokeObjectURL(iconPreview.value);
+    iconFile.value = file;
+    iconPreview.value = file ? URL.createObjectURL(file) : "";
+  }
 }
 
 function filePayload(file: File | null): Promise<{ data: string; type: string } | null> {
@@ -169,14 +178,20 @@ onMounted(() => {
         <section class="card">
           <h2>Logo and icon</h2>
           <div class="asset">
-            <img v-if="form.logoUrl" :src="absolute(form.logoUrl)" alt="" />
+            <div class="thumb">
+              <img v-if="logoPreview || form.logoUrl" :src="logoPreview || absolute(form.logoUrl)" alt="Current logo" />
+              <span v-else>No logo</span>
+            </div>
             <div>
               <label>Logo URL<input v-model="form.logoUrl" placeholder="https:// or upload a file" /></label>
               <label>Upload logo<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" @change="pick($event, 'logo')" /></label>
             </div>
           </div>
           <div class="asset">
-            <img v-if="form.iconUrl" class="icon" :src="absolute(form.iconUrl)" alt="" />
+            <div class="thumb icon">
+              <img v-if="iconPreview || form.iconUrl" :src="iconPreview || absolute(form.iconUrl)" alt="Current icon" />
+              <span v-else>No icon</span>
+            </div>
             <div>
               <label>Icon URL<input v-model="form.iconUrl" placeholder="Favicon or app icon" /></label>
               <label>Upload icon<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" @change="pick($event, 'icon')" /></label>
@@ -222,10 +237,25 @@ onMounted(() => {
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 .preview { min-height: 10rem; }
 .preview-bar { display: flex; align-items: center; gap: 0.6rem; margin: -1rem -1rem 1rem; padding: 0.8rem 1rem; border-radius: 8px 8px 0 0; }
-.preview-bar img, .asset img { height: 36px; width: auto; background: #fff; }
+.preview-bar img { height: 36px; width: auto; background: #fff; object-fit: contain; }
 .preview-chip { display: inline-block; color: #fff; border-radius: 999px; padding: 0.2rem 0.7rem; font-size: 0.8rem; }
 .asset { display: flex; gap: 0.75rem; align-items: flex-start; }
-.asset .icon { height: 32px; }
+.thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 7.5rem;
+  min-width: 7.5rem;
+  height: 4.5rem;
+  border: 1px solid var(--varnarc-border);
+  border-radius: 8px;
+  background: var(--varnarc-muted);
+  color: var(--varnarc-subtle);
+  font-size: 0.75rem;
+  overflow: hidden;
+}
+.thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.thumb.icon { width: 4.5rem; min-width: 4.5rem; }
 .swatches { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1rem; }
 .swatch { display: flex; gap: 0.4rem; align-items: center; }
 .swatch input[type="color"] { width: 2.5rem; min-width: 2.5rem; padding: 0.15rem; }

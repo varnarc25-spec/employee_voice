@@ -2496,6 +2496,12 @@ export function createApp(): express.Express {
     msg91_template_id: string;
   };
 
+  function brandingPublicUrl(url: string | null): string | null {
+    if (!url) return null;
+    if (url.startsWith("/app-branding/")) return `/api/v1${url}`;
+    return url;
+  }
+
   function presentSettings(row: AppSettingsRow) {
     const googleIds = parseGoogleClientIds(row.google_client_ids || config.googleClientIds.join(","));
     return {
@@ -2503,8 +2509,8 @@ export function createApp(): express.Express {
       tagline: row.tagline,
       supportEmail: row.support_email,
       websiteUrl: row.website_url,
-      logoUrl: row.logo_url,
-      iconUrl: row.icon_url,
+      logoUrl: brandingPublicUrl(row.logo_url),
+      iconUrl: brandingPublicUrl(row.icon_url),
       colors: {
         primary: row.primary_color,
         accent: row.accent_color,
@@ -2576,6 +2582,16 @@ export function createApp(): express.Express {
     fs.writeFileSync(path.join(brandingDir, storedName), bytes);
     return `/app-branding/${storedName}`;
   }
+
+  app.get("/api/v1/app-branding/:name", (req, res) => {
+    const storedName = path.basename(String(req.params.name ?? ""));
+    const filePath = path.join(brandingDir, storedName);
+    if (!storedName || storedName !== req.params.name || !fs.existsSync(filePath)) {
+      res.status(404).json({ title: "Not found", detail: "That branding image is not on the server." });
+      return;
+    }
+    res.sendFile(filePath);
+  });
 
   app.get("/api/v1/app-settings", async (_req, res, next) => {
     try {
