@@ -656,7 +656,7 @@ export function createApp(): express.Express {
     try {
       const subDistrictCode = memberLocationCode(req.query.subDistrictCode);
       if (!subDistrictCode) throw new ApiError(400, "Invalid code", "Choose a sub-district.", "invalid_code");
-      const limit = Math.min(50, Math.max(1, Number(req.query.limit ?? 50) || 50));
+      const limit = Math.min(300, Math.max(1, Number(req.query.limit ?? 300) || 300));
       const rawQuery = String(req.query.q ?? "").trim().slice(0, 80);
       const pattern = rawQuery ? `%${rawQuery.replace(/[\\%_]/g, "\\$&")}%` : null;
       const rows = await query<{ lgd_code: number; name_en: string }>(
@@ -2873,6 +2873,57 @@ function samePlaceSpelling(left: string, right: string): boolean {
   return false;
 }
 
+function onePlaceEdit(left: string, right: string): boolean {
+  if (left === right) return true;
+  const gap = Math.abs(left.length - right.length);
+  if (gap > 1 || Math.min(left.length, right.length) < 6) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < left.length && j < right.length) {
+    if (left[i] === right[j]) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+    edits += 1;
+    if (edits > 1) return false;
+    if (left.length > right.length) i += 1;
+    else if (right.length > left.length) j += 1;
+    else {
+      i += 1;
+      j += 1;
+    }
+  }
+  return edits + (left.length - i) + (right.length - j) <= 1;
+}
+
+function pickConstituency(segments: { ac_no: number; ac_name: string }[], names: string[]): { ac_no: number; ac_name: string } | undefined {
+  const byNumber = new Map<number, string>();
+  for (const segment of segments) byNumber.set(segment.ac_no, segment.ac_name);
+  const ranked: { ac_no: number; ac_name: string; score: number }[] = [];
+  for (const name of names) {
+    const key = placeKey(name);
+    if (key.length < 4) continue;
+    for (const [acNo, acName] of byNumber) {
+      const other = placeKey(acName);
+      let score = 99;
+      if (other === key) score = 0;
+      else if (samePlaceSpelling(other, key) || onePlaceEdit(other, key)) score = 1;
+      else if (other.length >= 6 && key.length >= 6 && (other.includes(key) || key.includes(other))) score = 2;
+      if (score < 99) ranked.push({ ac_no: acNo, ac_name: acName, score });
+    }
+  }
+  if (ranked.length === 0) return undefined;
+  const best = Math.min(...ranked.map((row) => row.score));
+  const winners = new Map<number, { ac_no: number; ac_name: string }>();
+  for (const row of ranked) {
+    if (row.score === best) winners.set(row.ac_no, { ac_no: row.ac_no, ac_name: row.ac_name });
+  }
+  if (winners.size !== 1) return undefined;
+  return [...winners.values()][0];
+}
+
 interface ElectionNominee {
   name: string;
   party: string | null;
@@ -3004,8 +3055,8 @@ async function villageElection(villageCode: number): Promise<{
     party: null,
     nominees: [] as ElectionNominee[],
   };
-  const place = await one<{ state_lgd_code: number; state_name: string; sub_name: string }>(
-    `SELECT d.state_lgd_code, st.name_en AS state_name, sd.name_en AS sub_name
+  const place = await one<{ state_lgd_code: number; state_name: string; sub_name: string; village_name: string }>(
+    `SELECT d.state_lgd_code, st.name_en AS state_name, sd.name_en AS sub_name, v.name_en AS village_name
      FROM lgd_villages v
      JOIN lgd_sub_districts sd ON sd.lgd_code = v.sub_district_lgd_code
      JOIN lgd_districts d ON d.lgd_code = sd.district_lgd_code
@@ -3015,16 +3066,13 @@ async function villageElection(villageCode: number): Promise<{
   );
   if (!place) return { ...empty, message: "That village was not found." };
   const segments = await query<{ ac_no: number; ac_name: string }>(
-    "SELECT ac_no, ac_name FROM assembly_segments WHERE state_lgd_code = $1",
+    `SELECT ac_no, ac_name FROM assembly_segments WHERE state_lgd_code = $1
+     UNION
+     SELECT ac_no, constituency_name AS ac_name FROM constituency_election_results WHERE state_lgd_code = $1 AND constituency_name IS NOT NULL`,
     [place.state_lgd_code],
   );
-  const key = placeKey(place.sub_name);
-  let matches = segments.filter((segment) => placeKey(segment.ac_name) === key);
-  if (matches.length === 0) {
-    matches = segments.filter((segment) => samePlaceSpelling(placeKey(segment.ac_name), key));
-  }
-  if (matches.length !== 1) return empty;
-  const constituency = matches[0];
+  const constituency = pickConstituency(segments, [place.sub_name, place.village_name]);
+  if (!constituency) return empty;
   const result = await one<{
     kind: string;
     year: number;
