@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { signOut } from "../api";
 import { useSession } from "../stores/session";
@@ -11,16 +11,8 @@ const session = useSession();
 const router = useRouter();
 const route = useRoute();
 const expanded = ref<Record<string, boolean>>({});
-const accountOpen = ref(false);
 const brandName = ref("Employee Voice Admin");
 const brandLogo = ref("");
-
-function closeAccount(event: MouseEvent): void {
-  const target = event.target;
-  if (!(target instanceof Node)) return;
-  if (target instanceof Element && target.closest(".account-menu")) return;
-  accountOpen.value = false;
-}
 
 function applyAppTheme(settings: {
   appName: string;
@@ -28,16 +20,7 @@ function applyAppTheme(settings: {
   iconUrl: string | null;
   colors: { primary: string; accent: string; background: string; surface: string; text: string; subtle?: string; muted?: string; border?: string };
 }): void {
-  const root = document.documentElement;
   const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:5080";
-  root.style.setProperty("--varnarc-brand", settings.colors.primary);
-  root.style.setProperty("--varnarc-accent", settings.colors.accent);
-  root.style.setProperty("--varnarc-bg", settings.colors.background);
-  root.style.setProperty("--varnarc-surface", settings.colors.surface);
-  root.style.setProperty("--varnarc-ink", settings.colors.text);
-  if (settings.colors.subtle) root.style.setProperty("--varnarc-subtle", settings.colors.subtle);
-  if (settings.colors.muted) root.style.setProperty("--varnarc-muted", settings.colors.muted);
-  if (settings.colors.border) root.style.setProperty("--varnarc-border", settings.colors.border);
   brandLogo.value = settings.logoUrl ? (settings.logoUrl.startsWith("http") ? settings.logoUrl : `${apiBase}${settings.logoUrl}`) : "";
   document.title = `${settings.appName} admin`;
   brandName.value = `${settings.appName} Admin`;
@@ -49,7 +32,6 @@ function applyAppTheme(settings: {
 
 onMounted(() => {
   session.load();
-  document.addEventListener("click", closeAccount);
   const base = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:5080";
   fetch(`${base}/api/v1/app-settings`)
     .then((response) => (response.ok ? response.json() : null))
@@ -58,7 +40,6 @@ onMounted(() => {
     })
     .catch(() => undefined);
 });
-onBeforeUnmount(() => document.removeEventListener("click", closeAccount));
 
 const groups = computed<NavGroup[]>(() => {
   const all: NavGroup[] = [
@@ -174,12 +155,7 @@ function toggle(id: string): void {
   expanded.value = next;
 }
 
-watch(() => route.path, () => {
-  accountOpen.value = false;
-});
-
 async function leave(): Promise<void> {
-  accountOpen.value = false;
   await signOut();
   session.reset();
   await router.push("/login");
@@ -194,16 +170,11 @@ async function leave(): Promise<void> {
           <img v-if="brandLogo" :src="brandLogo" alt="" class="brand-logo" />
           <span>{{ brandName }}</span>
         </div>
-        <div class="account-menu">
-          <button class="account-trigger" type="button" :aria-expanded="accountOpen ? 'true' : 'false'" aria-haspopup="menu" @click="accountOpen = !accountOpen">
-            <span class="avatar" aria-hidden="true">{{ initials }}</span>
-            <span>{{ displayName }}</span>
-            <span class="caret" aria-hidden="true">{{ accountOpen ? "▾" : "▸" }}</span>
-          </button>
-          <div v-if="accountOpen" class="account-panel" role="menu">
-            <router-link role="menuitem" to="/password" @click="accountOpen = false">Reset password</router-link>
-            <button role="menuitem" type="button" @click="leave">Logout</button>
-          </div>
+        <div class="account-bar">
+          <span class="avatar" aria-hidden="true">{{ initials }}</span>
+          <span>{{ displayName }}</span>
+          <router-link to="/password">Reset password</router-link>
+          <button class="link" type="button" @click="leave">Logout</button>
         </div>
       </div>
     </header>

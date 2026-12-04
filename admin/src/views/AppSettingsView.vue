@@ -263,7 +263,7 @@ onMounted(() => {
 .provider-grid { display: grid; grid-template-columns: 1.2fr 1fr 0.8fr; gap: 1rem; }
 .provider-grid textarea, .provider-grid input, .card input, .card textarea { max-width: none; }
 .hint { color: var(--varnarc-subtle); margin-top: 0; }
-.settings h2 { margin: 0 0 0.25rem; font-size: 1rem; }
+.settings h2 { margin: 0 0 1rem; font-size: 1.125rem; font-weight: 600; }
 @media (max-width: 900px) {
   .settings-grid, .provider-grid, .swatches { grid-template-columns: 1fr; }
 }

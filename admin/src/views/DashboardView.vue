@@ -124,14 +124,18 @@ onMounted(async () => {
 
 <template>
   <section>
-    <h1>Dashboard</h1>
-    <p class="banner">This is the working overview of Employee Voice: members, moderation, elections, locations, and schemes. Counts below 5 stay hidden on the analytics card. There is no export of member identities or organizing-interest lists. Office users and work-email domains are under Staff and domains.</p>
-    <p v-if="!session.isAdmin && !session.isModerator && !session.isReviewer">Open the areas your role allows. Analytics and staff setup are limited to administrators.</p>
+    <header class="page-head">
+      <div>
+        <h1>Dashboard</h1>
+        <p>Operational overview for office staff.</p>
+      </div>
+    </header>
+    <p v-if="!session.isAdmin && !session.isModerator && !session.isReviewer" class="lede">Open the areas your role allows. Analytics and staff setup are limited to administrators.</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="stat-grid">
       <router-link v-for="item in links" :key="item.to" class="card stat-card" :to="item.to">
-        <h2>{{ item.label }}</h2>
-        <p>{{ item.detail }}</p>
+        <p>{{ item.label }}</p>
+        <h2>{{ item.detail }}</h2>
       </router-link>
     </div>
     <div v-if="analytics" class="card">
