@@ -26,7 +26,10 @@ export async function exec(text: string, params: unknown[] = []): Promise<number
 export async function migrate(): Promise<void> {
   const dir = path.dirname(fileURLToPath(import.meta.url));
   await pool.query(fs.readFileSync(path.join(dir, "schema.sql"), "utf8"));
-  await pool.query(fs.readFileSync(path.join(dir, "lgd-subdistricts.sql"), "utf8"));
+  const count = await one<{ n: string }>("SELECT count(*)::text AS n FROM lgd_sub_districts");
+  if (Number(count?.n ?? 0) === 0) {
+    await pool.query(fs.readFileSync(path.join(dir, "lgd-subdistricts.sql"), "utf8"));
+  }
 }
 
 export async function nextSequence(): Promise<string> {

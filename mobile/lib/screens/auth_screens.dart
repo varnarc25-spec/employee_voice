@@ -3,6 +3,7 @@ import "package:flutter/services.dart";
 import "package:go_router/go_router.dart";
 import "package:google_sign_in/google_sign_in.dart";
 
+import "../core/api_client.dart";
 import "../core/app_state.dart";
 import "../core/app_theme.dart";
 import "../main.dart";
@@ -251,7 +252,17 @@ class _SignInScreenState extends State<SignInScreen> {
       _message = null;
     });
     try {
-      final serverClientId = BrandingScope.of(context).googleServerClientId;
+      var serverClientId = BrandingScope.of(context).googleServerClientId;
+      if (serverClientId.isEmpty) {
+        try {
+          final body = await state.client.get("/api/v1/app-settings");
+          serverClientId = body["googleServerClientId"] as String? ?? "";
+          BrandingScope.of(context).googleServerClientId = serverClientId;
+        } on ApiException {
+          if (mounted) setState(() => _message = "The server did not return sign-in settings. Try again in a moment.");
+          return;
+        }
+      }
       if (serverClientId.isEmpty) {
         if (mounted) setState(() => _message = "Google sign-in is not set up. An administrator must add a Google web client id in App settings.");
         return;
