@@ -2898,9 +2898,11 @@ function onePlaceEdit(left: string, right: string): boolean {
   return edits + (left.length - i) + (right.length - j) <= 1;
 }
 
-function pickConstituency(segments: { ac_no: number; ac_name: string }[], names: string[]): { ac_no: number; ac_name: string } | undefined {
+function pickConstituencies(segments: { ac_no: number; ac_name: string }[], names: string[]): { ac_no: number; ac_name: string }[] {
   const byNumber = new Map<number, string>();
-  for (const segment of segments) byNumber.set(segment.ac_no, segment.ac_name);
+  for (const segment of segments) {
+    if (!byNumber.has(segment.ac_no)) byNumber.set(segment.ac_no, segment.ac_name);
+  }
   const ranked: { ac_no: number; ac_name: string; score: number }[] = [];
   for (const name of names) {
     const key = placeKey(name);
@@ -2910,18 +2912,19 @@ function pickConstituency(segments: { ac_no: number; ac_name: string }[], names:
       let score = 99;
       if (other === key) score = 0;
       else if (samePlaceSpelling(other, key) || onePlaceEdit(other, key)) score = 1;
-      else if (other.length >= 6 && key.length >= 6 && (other.includes(key) || key.includes(other))) score = 2;
       if (score < 99) ranked.push({ ac_no: acNo, ac_name: acName, score });
     }
   }
-  if (ranked.length === 0) return undefined;
+  if (ranked.length === 0) return [];
   const best = Math.min(...ranked.map((row) => row.score));
   const winners = new Map<number, { ac_no: number; ac_name: string }>();
   for (const row of ranked) {
-    if (row.score === best) winners.set(row.ac_no, { ac_no: row.ac_no, ac_name: row.ac_name });
+    if (row.score === best) winners.set(row.ac_no, row);
   }
-  if (winners.size !== 1) return undefined;
-  return [...winners.values()][0];
+  const chosen = [...winners.values()];
+  const keys = new Set(chosen.map((row) => placeKey(row.ac_name)));
+  if (chosen.length !== 1 && keys.size !== 1) return [];
+  return chosen;
 }
 
 interface ElectionNominee {
@@ -3071,23 +3074,31 @@ async function villageElection(villageCode: number): Promise<{
      SELECT ac_no, constituency_name AS ac_name FROM constituency_election_results WHERE state_lgd_code = $1 AND constituency_name IS NOT NULL`,
     [place.state_lgd_code],
   );
-  const constituency = pickConstituency(segments, [place.sub_name, place.village_name]);
-  if (!constituency) return empty;
-  const result = await one<{
+  const candidates = pickConstituencies(segments, [place.sub_name, place.village_name]);
+  if (candidates.length === 0) return empty;
+  let constituency = candidates[0];
+  let result: {
     kind: string;
     year: number;
     election_name: string;
     constituency_name: string;
     winner_name: string;
     party: string | null;
-  }>(
-    `SELECT kind, year, election_name, constituency_name, winner_name, party
-     FROM constituency_election_results
-     WHERE state_lgd_code = $1 AND ac_no = $2
-     ORDER BY year DESC, CASE kind WHEN 'bye' THEN 0 WHEN 'assembly' THEN 1 ELSE 2 END
-     LIMIT 1`,
-    [place.state_lgd_code, constituency.ac_no],
-  );
+  } | undefined;
+  for (const candidate of candidates) {
+    result = await one(
+      `SELECT kind, year, election_name, constituency_name, winner_name, party
+       FROM constituency_election_results
+       WHERE state_lgd_code = $1 AND ac_no = $2
+       ORDER BY year DESC, CASE kind WHEN 'bye' THEN 0 WHEN 'assembly' THEN 1 ELSE 2 END
+       LIMIT 1`,
+      [place.state_lgd_code, candidate.ac_no],
+    );
+    if (result) {
+      constituency = candidate;
+      break;
+    }
+  }
   if (!result) {
     return { ...empty, message: "No election result is stored for this constituency.", constituencyName: constituency.ac_name, constituencyNumber: constituency.ac_no };
   }
