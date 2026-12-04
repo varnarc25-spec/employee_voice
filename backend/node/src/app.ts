@@ -3085,61 +3085,44 @@ async function villageElection(villageCode: number): Promise<{
     [place.state_lgd_code],
   );
   const names = [place.sub_name, place.village_name];
-  let candidates = pickConstituencies(segments, names);
-  if (candidates.length === 0) {
-    const named = await query<{ ac_no: number; ac_name: string }>(
-      `SELECT ac_no, constituency_name AS ac_name
-       FROM constituency_election_results
-       WHERE constituency_name IS NOT NULL
-         AND (
-           state_lgd_code = $1
-           OR regexp_replace(lower(constituency_name), '[^a-z0-9]+', '', 'g') = ANY($2::text[])
-         )`,
-      [place.state_lgd_code, names.flatMap((name) => compactPlaceKeys(name))],
-    );
-    candidates = pickConstituencies(named, names);
-  }
-  if (candidates.length === 0) return empty;
-  let constituency = candidates[0];
-  let result: {
+  const stored = await query<{
+    state_lgd_code: number;
+    ac_no: number;
     kind: string;
     year: number;
     election_name: string;
     constituency_name: string;
     winner_name: string;
     party: string | null;
-  } | undefined;
-  for (const candidate of candidates) {
-    result = await one(
-      `SELECT kind, year, election_name, constituency_name, winner_name, party
-       FROM constituency_election_results
-       WHERE state_lgd_code = $1 AND ac_no = $2
-       ORDER BY year DESC, CASE kind WHEN 'bye' THEN 0 WHEN 'assembly' THEN 1 ELSE 2 END
-       LIMIT 1`,
-      [place.state_lgd_code, candidate.ac_no],
-    );
-    if (result) {
-      constituency = candidate;
-      break;
-    }
-  }
+  }>(
+    `SELECT DISTINCT ON (state_lgd_code, ac_no)
+            state_lgd_code, ac_no, kind, year, election_name, constituency_name, winner_name, party
+     FROM constituency_election_results
+     WHERE constituency_name IS NOT NULL
+       AND regexp_replace(lower(constituency_name), '[^a-z0-9]+', '', 'g') = ANY($1::text[])
+     ORDER BY state_lgd_code, ac_no, year DESC`,
+    [names.flatMap((name) => compactPlaceKeys(name))],
+  );
+  const result = stored.find((row) => row.state_lgd_code === place.state_lgd_code) ?? stored[0];
   if (!result) {
-    return { ...empty, message: "No election result is stored for this constituency.", constituencyName: constituency.ac_name, constituencyNumber: constituency.ac_no };
+    const candidates = pickConstituencies(segments, names);
+    if (candidates.length === 0) return empty;
+    return { ...empty, message: "No election result is stored for this constituency.", constituencyName: candidates[0].ac_name, constituencyNumber: candidates[0].ac_no };
   }
   const nominees = await electionNominees({
     kind: result.kind,
     year: result.year,
-    stateLgdCode: place.state_lgd_code,
+    stateLgdCode: result.state_lgd_code,
     stateName: place.state_name,
-    acNo: constituency.ac_no,
+    acNo: result.ac_no,
   });
   return {
     matched: true,
     message: "",
     election: result.election_name,
     year: result.year,
-    constituencyName: result.constituency_name || constituency.ac_name,
-    constituencyNumber: constituency.ac_no,
+    constituencyName: result.constituency_name,
+    constituencyNumber: result.ac_no,
     winner: result.winner_name,
     party: result.party,
     nominees,
