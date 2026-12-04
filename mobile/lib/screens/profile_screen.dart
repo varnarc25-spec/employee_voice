@@ -94,7 +94,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _subDistrictName;
   String? _villageName;
   bool _electionLoading = false;
-  bool _electionLoaded = false;
   bool _electionMatched = false;
   String? _electionMessage;
   String? _electionName;
@@ -156,7 +155,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _villageName = profile["villageName"] as String?;
     final election = profile["election"];
     if (election is Map) _applyElection(Map<String, dynamic>.from(election));
-    _electionLoaded = true;
     return true;
   }
 
@@ -257,7 +255,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await _loadElection();
       } else {
         _clearElection();
-        _electionLoaded = true;
       }
       await _storeLocalProfile();
       if (mounted) setState(() {});
@@ -334,7 +331,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _clearElection() {
-    _electionLoaded = false;
     _electionMatched = false;
     _electionMessage = null;
     _electionName = null;
@@ -355,7 +351,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _applyElection(Map<String, dynamic> body) {
-    _electionLoaded = true;
     _electionMatched = body["matched"] == true;
     _electionMessage = body["message"] as String?;
     _electionName = body["election"] as String?;
@@ -383,7 +378,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final requested = _villageCode;
     if (requested == null) {
       _clearElection();
-      _electionLoaded = true;
       if (mounted) setState(() {});
       return;
     }
@@ -395,7 +389,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _applyElection(body);
     } catch (error) {
       if (!mounted) return;
-      _electionLoaded = true;
       _electionMatched = false;
       _electionMessage = error.toString();
       _nominees = [];
@@ -1467,6 +1460,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _editLocation() async {
+    final app = AppScope.of(context);
+    if (_states.isEmpty) {
+      final states = await app.client.get("/api/v1/locations/states", bearer: app.access);
+      _states = _places(states);
+    }
+    if (_stateCode != null && _districts.isEmpty) await _loadDistricts(keepChildren: true);
+    if (_districtCode != null && _subDistricts.isEmpty) await _loadSubDistricts(keepChildren: true);
+    if (_subDistrictCode != null && _villages.isEmpty) await _loadVillages("");
+    if (!mounted) return;
     var stateCode = _stateCode;
     var districtCode = _districtCode;
     var subCode = _subDistrictCode;
