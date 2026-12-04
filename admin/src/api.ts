@@ -42,24 +42,33 @@ export class ApiError extends Error {
   }
 }
 
+function sendToLogin(): void {
+  const path = window.location.pathname;
+  const staying = path.startsWith("/login") || path.startsWith("/forgot-password") || path.startsWith("/reset-password") || path.startsWith("/auth/");
+  if (!staying) window.location.assign("/login");
+}
+
 export async function api<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body) headers.set("Content-Type", "application/json");
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   const response = await fetch(`${base}${path}`, { ...init, headers });
-  if (response.status === 401 && retry && refreshToken && !path.startsWith("/api/v1/auth/")) {
-    const refreshed = await fetch(`${base}/api/v1/auth/refresh`, {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken, client: "admin" }),
-    });
-    if (!refreshed.ok) {
-      clearSession();
-      throw new ApiError(401, "Sign in again.");
+  if (response.status === 401 && !path.startsWith("/api/v1/auth/")) {
+    if (retry && refreshToken) {
+      const refreshed = await fetch(`${base}/api/v1/auth/refresh`, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken, client: "admin" }),
+      });
+      if (refreshed.ok) {
+        saveSession((await refreshed.json()) as AuthTokens);
+        return api<T>(path, init, false);
+      }
     }
-    saveSession((await refreshed.json()) as AuthTokens);
-    return api<T>(path, init, false);
+    clearSession();
+    sendToLogin();
+    throw new ApiError(401, "Sign in again.");
   }
   if (!response.ok) {
     let detail = `Request failed (${response.status})`;
@@ -82,7 +91,7 @@ export async function signInWithPassword(email: string, password: string): Promi
   });
   saveSession(tokens);
   const me = await api<AdminMe>("/api/v1/admin/me");
-  if (!me.roles.includes("administrator") && !me.roles.includes("moderator") && !me.roles.includes("verificationReviewer")) {
+  if (!me.roles.some((role) => ["administrator", "moderator", "verificationReviewer", "taxOfficer"].includes(role))) {
     await signOut().catch(() => undefined);
     clearSession();
     throw new ApiError(403, "This account cannot access the admin portal.");
@@ -104,7 +113,7 @@ export async function signInWithGoogle(idToken: string): Promise<void> {
   });
   saveSession(tokens);
   const me = await api<AdminMe>("/api/v1/admin/me");
-  if (!me.roles.includes("administrator") && !me.roles.includes("moderator") && !me.roles.includes("verificationReviewer")) {
+  if (!me.roles.some((role) => ["administrator", "moderator", "verificationReviewer", "taxOfficer"].includes(role))) {
     await signOut().catch(() => undefined);
     clearSession();
     throw new ApiError(403, "This Google account is not a staff account. Sign in as business@varnarc.com, or ask the super admin to add you.");
@@ -126,7 +135,7 @@ export async function signInWithAuth0(code: string, state: string, redirectUri: 
   });
   saveSession(tokens);
   const me = await api<AdminMe>("/api/v1/admin/me");
-  if (!me.roles.includes("administrator") && !me.roles.includes("moderator") && !me.roles.includes("verificationReviewer")) {
+  if (!me.roles.some((role) => ["administrator", "moderator", "verificationReviewer", "taxOfficer"].includes(role))) {
     await signOut().catch(() => undefined);
     clearSession();
     throw new ApiError(403, "This Auth0 account is not a staff account.");
