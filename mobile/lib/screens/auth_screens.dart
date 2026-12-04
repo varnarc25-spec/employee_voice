@@ -252,12 +252,14 @@ class _SignInScreenState extends State<SignInScreen> {
       _message = null;
     });
     try {
-      var serverClientId = BrandingScope.of(context).googleServerClientId;
+      final branding = BrandingScope.of(context);
+      var serverClientId = branding.googleServerClientId;
       if (serverClientId.isEmpty) {
         try {
           final body = await state.client.get("/api/v1/app-settings");
           serverClientId = body["googleServerClientId"] as String? ?? "";
-          BrandingScope.of(context).googleServerClientId = serverClientId;
+          if (!mounted) return;
+          branding.googleServerClientId = serverClientId;
         } on ApiException {
           if (mounted) setState(() => _message = "The server did not return sign-in settings. Try again in a moment.");
           return;
