@@ -98,11 +98,21 @@ a { color: var(--varnarc-brand); }
   background: var(--varnarc-surface);
 }
 .sidebar nav { display: flex; flex-direction: column; gap: 0.125rem; padding: 0.75rem; }
-.nav-link, .nav-group {
+.sidebar button {
+  min-height: 0;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--varnarc-ink);
+  box-shadow: none;
+  filter: none;
+}
+.sidebar button:hover { filter: none; }
+a.nav-link, button.nav-group {
   display: block;
   width: 100%;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0.375rem;
   background: transparent;
   color: var(--varnarc-subtle);
   text-align: left;
@@ -111,8 +121,11 @@ a { color: var(--varnarc-brand); }
   padding: 0.375rem 0.75rem;
   font-size: 0.875rem;
   font-weight: 400;
+  line-height: 1.25rem;
+  transition: background 0.15s, color 0.15s;
 }
-.nav-group {
+a.nav-link.dashboard { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+button.nav-group {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -121,9 +134,10 @@ a { color: var(--varnarc-brand); }
   padding-top: 0.5rem;
   padding-bottom: 0.5rem;
 }
-.nav-link:hover, .nav-group:hover { background: var(--varnarc-muted); color: var(--varnarc-ink); }
-.nav-link.active, .nav-group.active { background: var(--varnarc-muted); color: var(--varnarc-brand); font-weight: 500; }
-.nav-group.active { background: transparent; }
+a.nav-link:hover, button.nav-group:hover { background: var(--varnarc-muted); color: var(--varnarc-ink); }
+a.nav-link.active { background: var(--varnarc-muted); color: var(--varnarc-brand); font-weight: 500; }
+button.nav-group.active { background: transparent; color: var(--varnarc-brand); }
+button.nav-group.active:hover { background: transparent; }
 .nav-children {
   margin-left: 0.5rem;
   margin-top: 0.125rem;

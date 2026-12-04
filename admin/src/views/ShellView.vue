@@ -46,8 +46,12 @@ const groups = computed<NavGroup[]>(() => {
     {
       id: "overview",
       label: "Overview",
+      items: [{ to: "/", label: "Dashboard", show: true }],
+    },
+    {
+      id: "workspace",
+      label: "Workspace",
       items: [
-        { to: "/", label: "Dashboard", show: true },
         { to: "/members", label: "Members", show: session.isReviewer },
         { to: "/locations", label: "Locations", show: true },
         { to: "/schemes", label: "State schemes", show: true },
@@ -185,7 +189,7 @@ async function leave(): Promise<void> {
             <router-link
               v-if="dashboardOnly(group)"
               :to="group.items[0].to"
-              class="nav-link"
+              class="nav-link dashboard"
               :class="{ active: active(group.items[0].to) }"
             >
               {{ group.items[0].label }}
