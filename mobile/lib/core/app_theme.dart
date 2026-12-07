@@ -78,14 +78,14 @@ class AppearanceController extends ChangeNotifier {
   AppearanceController({FlutterSecureStorage? storage}) : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
-  ThemeMode mode = ThemeMode.dark;
+  ThemeMode mode = ThemeMode.light;
 
   Future<void> load() async {
     final saved = await _storage.read(key: "appearance");
     mode = switch (saved) {
-      "light" => ThemeMode.light,
+      "dark" => ThemeMode.dark,
       "system" => ThemeMode.system,
-      _ => ThemeMode.dark,
+      _ => ThemeMode.light,
     };
     notifyListeners();
   }
@@ -117,16 +117,33 @@ class BrandingController extends ChangeNotifier {
   String appName = "Employee Voice India";
   String tagline = "Listen · Engage · Empower";
   String? logoUrl;
+  String? iconUrl;
   String googleServerClientId = "";
+  String cacheKey = "";
   Map<String, String> palette = {};
+
+  Future<Map<String, dynamic>> readSettings() async {
+    Object? last;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await client.get("/api/v1/app-settings");
+      } catch (error) {
+        last = error;
+        await Future<void>.delayed(Duration(milliseconds: 500 * (attempt + 1)));
+      }
+    }
+    throw last ?? ApiException("The server did not return sign-in settings.", 0);
+  }
 
   Future<void> load() async {
     try {
-      final body = await client.get("/api/v1/app-settings");
+      final body = await readSettings();
       appName = body["appName"] as String? ?? appName;
       tagline = body["tagline"] as String? ?? tagline;
       logoUrl = body["logoUrl"] as String?;
+      iconUrl = body["iconUrl"] as String?;
       googleServerClientId = body["googleServerClientId"] as String? ?? "";
+      cacheKey = DateTime.now().millisecondsSinceEpoch.toString();
       final colors = body["colors"];
       if (colors is Map) {
         palette = {
@@ -140,8 +157,9 @@ class BrandingController extends ChangeNotifier {
 
   String absolute(String? path) {
     if (path == null || path.isEmpty) return "";
-    if (path.startsWith("http")) return path;
-    return "${client.baseUrl}$path";
+    final url = path.startsWith("http") ? path : "${client.baseUrl}$path";
+    if (cacheKey.isEmpty) return url;
+    return "$url${url.contains("?") ? "&" : "?"}v=$cacheKey";
   }
 
   Color? _hex(String? key) {
@@ -156,8 +174,8 @@ class BrandingController extends ChangeNotifier {
       background: dark ? base.background : (_hex("background") ?? base.background),
       card: dark ? base.card : (_hex("surface") ?? base.card),
       elevated: dark ? base.elevated : (_hex("muted") ?? base.elevated),
-      accent: _hex("primary") ?? base.accent,
-      saffron: _hex("accent") ?? base.saffron,
+      accent: dark ? base.accent : (_hex("primary") ?? base.accent),
+      saffron: dark ? base.saffron : (_hex("accent") ?? base.saffron),
       text: dark ? base.text : (_hex("text") ?? base.text),
       secondary: dark ? base.secondary : (_hex("subtle") ?? base.secondary),
       muted: dark ? base.muted : (_hex("subtle") ?? base.muted),
@@ -183,11 +201,16 @@ class BrandLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final branding = BrandingScope.of(context);
-    final url = branding.absolute(branding.logoUrl);
-    if (url.isNotEmpty) {
-      return Image.network(url, width: size, height: size, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Image.asset("assets/brand/logo.png", width: size, height: size));
-    }
-    return Image.asset("assets/brand/logo.png", width: size, height: size, semanticLabel: branding.appName);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final url = branding.absolute(branding.logoUrl ?? branding.iconUrl);
+    final image = url.isNotEmpty
+        ? Image.network(url, width: size, height: size, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Image.asset("assets/brand/logo.png", width: size, height: size))
+        : Image.asset("assets/brand/logo.png", width: size, height: size, semanticLabel: branding.appName);
+    if (!dark) return image;
+    return DecoratedBox(
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(size * 0.22)),
+      child: Padding(padding: EdgeInsets.all(size * 0.08), child: image),
+    );
   }
 }
 
@@ -203,6 +226,7 @@ ThemeData buildAppTheme(Brightness brightness, [BrandingController? branding]) {
     onError: Colors.white,
     surface: colors.card,
     onSurface: colors.text,
+    onSurfaceVariant: brightness == Brightness.dark ? const Color(0xFFD6E2F0) : colors.secondary,
   );
   return ThemeData(
     useMaterial3: true,
@@ -226,13 +250,19 @@ ThemeData buildAppTheme(Brightness brightness, [BrandingController? branding]) {
           fontFamily: "Poppins",
           fontSize: 12,
           fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-          color: selected ? colors.accent : colors.muted,
+          color: selected ? colors.saffron : (brightness == Brightness.dark ? const Color(0xFFD6E2F0) : colors.muted),
         );
       }),
       iconTheme: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
-        return IconThemeData(color: selected ? colors.accent : colors.muted);
+        return IconThemeData(color: selected ? colors.saffron : (brightness == Brightness.dark ? const Color(0xFFD6E2F0) : colors.muted));
       }),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: brightness == Brightness.dark ? colors.saffron : colors.accent,
+        textStyle: const TextStyle(fontFamily: "Poppins", fontWeight: FontWeight.w600),
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
