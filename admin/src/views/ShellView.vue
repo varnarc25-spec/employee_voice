@@ -26,7 +26,13 @@ function applyAppTheme(settings: {
   brandName.value = `${settings.appName} Admin`;
   if (settings.iconUrl) {
     const icon = document.querySelector<HTMLLinkElement>("link[rel='icon']");
-    if (icon) icon.href = settings.iconUrl.startsWith("http") ? settings.iconUrl : `${(import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:5080"}${settings.iconUrl}`;
+    const fallback = "/favicon.svg";
+    if (icon) {
+      const probe = new Image();
+      probe.onload = () => { icon.href = settings.iconUrl?.startsWith("http") ? settings.iconUrl : `${apiBase}${settings.iconUrl}`; };
+      probe.onerror = () => { icon.href = fallback; };
+      probe.src = settings.iconUrl.startsWith("http") ? settings.iconUrl : `${apiBase}${settings.iconUrl}`;
+    }
   }
 }
 
@@ -173,7 +179,7 @@ async function leave(): Promise<void> {
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand">
-          <img v-if="brandLogo" :src="brandLogo" alt="" class="brand-logo" />
+          <img v-if="brandLogo" :src="brandLogo" alt="" class="brand-logo" @error="brandLogo = ''" />
           <span>{{ brandName }}</span>
         </div>
         <div class="account-bar">

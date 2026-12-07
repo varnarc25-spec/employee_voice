@@ -42,7 +42,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
-      start_period: 90s
+      start_period: 180s
 
   admin:
     build:

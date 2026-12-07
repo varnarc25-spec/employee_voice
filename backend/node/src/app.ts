@@ -2571,7 +2571,14 @@ export function createApp(): express.Express {
   }
 
   const brandingDir = path.join(publicDir, "app-branding");
+  const brandingDefaults = path.join(publicDir, "app-branding-defaults");
   fs.mkdirSync(brandingDir, { recursive: true });
+  if (fs.existsSync(brandingDefaults)) {
+    for (const name of fs.readdirSync(brandingDefaults)) {
+      const target = path.join(brandingDir, name);
+      if (!fs.existsSync(target)) fs.copyFileSync(path.join(brandingDefaults, name), target);
+    }
+  }
 
   type AppSettingsRow = {
     app_name: string;

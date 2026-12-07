@@ -34,6 +34,8 @@ export async function migrate(): Promise<void> {
   if (Number(villages?.n ?? 0) === 0) {
     await pool.query(fs.readFileSync(path.join(dir, "lgd-villages.sql"), "utf8"));
   }
+  const { loadEciCandidatesIfEmpty } = await import("./load-eci-candidates.js");
+  await loadEciCandidatesIfEmpty();
 }
 
 export async function nextSequence(): Promise<string> {

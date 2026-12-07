@@ -11,6 +11,7 @@ COPY --from=build --chown=node:node /src/package.json /src/package-lock.json ./
 COPY --from=build --chown=node:node /src/node_modules ./node_modules
 COPY --from=build --chown=node:node /src/dist ./dist
 COPY --from=build --chown=node:node /src/public ./public
+COPY --from=build --chown=node:node /src/data ./data
 COPY --from=build --chown=node:node /src/legal ./legal
 USER node
 EXPOSE 8080
