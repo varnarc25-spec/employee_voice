@@ -22,5 +22,5 @@ createApp().listen(config.port, "0.0.0.0", () => {
   if (!config.migrateOnStart) return;
   void import("./load-eci-candidates.js")
     .then(({ loadEciCandidatesIfEmpty }) => loadEciCandidatesIfEmpty())
-    .catch((error) => console.error("candidate affidavit import failed", error instanceof Error ? error.message : "unknown"));
+    .catch((error) => console.error("candidate affidavit import failed", error instanceof Error ? error.stack ?? error.message : "unknown"));
 });
