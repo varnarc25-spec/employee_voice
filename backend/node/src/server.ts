@@ -19,4 +19,8 @@ setInterval(() => {
 }, 60_000);
 createApp().listen(config.port, "0.0.0.0", () => {
   console.info("Employee Voice India API listening on port %s", config.port);
+  if (!config.migrateOnStart) return;
+  void import("./load-eci-candidates.js")
+    .then(({ loadEciCandidatesIfEmpty }) => loadEciCandidatesIfEmpty())
+    .catch((error) => console.error("candidate affidavit import failed", error instanceof Error ? error.message : "unknown"));
 });

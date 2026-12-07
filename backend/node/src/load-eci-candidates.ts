@@ -81,6 +81,7 @@ export async function loadEciCandidatesIfEmpty(): Promise<void> {
     nominations.push({ code, name, party, status, place, photo: photo ?? "", profile });
   }
 
+  console.info("importing %s candidate affidavits", nominations.length);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -136,6 +137,7 @@ export async function loadEciCandidatesIfEmpty(): Promise<void> {
       );
     }
     await client.query("COMMIT");
+    console.info("candidate affidavit import finished");
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
