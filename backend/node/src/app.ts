@@ -297,7 +297,7 @@ export function createApp(): express.Express {
   app.use(express.json({ limit: "3mb" }));
   app.use((req, res, next) => {
     const origin = req.header("origin");
-    const localDevOrigin = origin != null && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+    const localDevOrigin = origin != null && /^https?:\/\/(\[::1\]|localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
     if (origin && (config.corsOrigins.includes(origin) || localDevOrigin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
@@ -309,6 +309,17 @@ export function createApp(): express.Express {
   });
 
   const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
+  app.get("/post-images/:name", async (req, res, next) => {
+    try {
+      const base = path.basename(String(req.params.name ?? ""));
+      const id = base.replace(/\.(jpe?g|png|gif)$/i, "");
+      const row = await one<{ image_bytes: Buffer | null; image_type: string | null }>("SELECT image_bytes, image_type FROM posts WHERE id = $1", [id]);
+      if (!row?.image_bytes) return next();
+      res.setHeader("Content-Type", row.image_type || "application/octet-stream");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.send(row.image_bytes);
+    } catch (error) { next(error); }
+  });
   app.use(express.static(publicDir));
   app.get("/account/delete", (_req, res) => res.sendFile(path.join(publicDir, "account-delete.html")));
   app.get("/auth/continue", (_req, res) => res.sendFile(path.join(publicDir, "auth-continue.html")));
@@ -1263,13 +1274,13 @@ export function createApp(): express.Express {
       }
       const kind = ["post", "question", "discussion", "news"].includes(String(req.body?.kind)) ? String(req.body.kind) : "post";
       const link = await previewLink(String(req.body?.linkUrl ?? ""));
-      const imageUrl = savePostImage(id, String(req.body?.imageData ?? ""));
+      const image = readPostImage(id, String(req.body?.imageData ?? ""));
       const scheduled = req.body?.scheduledAt ? new Date(String(req.body.scheduledAt)) : null;
       const status = scheduled && scheduled.getTime() > Date.now() + 60_000 ? "Scheduled" : "Published";
       await query(
-        `INSERT INTO posts (id, author_id, category, title, body, anonymous, audience, comments_enabled, content_warning, state_lgd_code, image_url, link_url, link_title, link_domain, post_kind, status, scheduled_at, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, now(), now())`,
-        [id, req.auth!.userId, category, title, body, anonymous, audience, commentsEnabled, warning, stateLgd, imageUrl, link?.url ?? null, link?.title ?? null, link?.domain ?? null, kind, status, status === "Scheduled" ? scheduled : null],
+        `INSERT INTO posts (id, author_id, category, title, body, anonymous, audience, comments_enabled, content_warning, state_lgd_code, image_url, image_bytes, image_type, link_url, link_title, link_domain, post_kind, status, scheduled_at, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19, now(), now())`,
+        [id, req.auth!.userId, category, title, body, anonymous, audience, commentsEnabled, warning, stateLgd, image?.url ?? null, image?.bytes ?? null, image?.type ?? null, link?.url ?? null, link?.title ?? null, link?.domain ?? null, kind, status, status === "Scheduled" ? scheduled : null],
       );
       await notifyMentions(id, req.auth!.userId, body);
       res.json(await loadPost(id, req.auth!.userId));
@@ -2834,7 +2845,7 @@ export function createApp(): express.Express {
   return app;
 }
 
-function savePostImage(postId: string, data: string): string | null {
+function readPostImage(postId: string, data: string): { url: string; bytes: Buffer; type: string } | null {
   if (!data) return null;
   const bytes = Buffer.from(data, "base64");
   const jpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8;
@@ -2843,10 +2854,11 @@ function savePostImage(postId: string, data: string): string | null {
   const gif = signature === "GIF89a" || signature === "GIF87a";
   if ((!jpeg && !png && !gif) || bytes.length > 1_500_000) throw new ApiError(400, "Invalid image", "Choose a JPEG, PNG, or GIF under 1.5 MB.", "invalid_image");
   const ext = jpeg ? "jpg" : png ? "png" : "gif";
+  const type = jpeg ? "image/jpeg" : png ? "image/png" : "image/gif";
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public", "post-images");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${postId}.${ext}`), bytes);
-  return `/post-images/${postId}.${ext}`;
+  return { url: `/post-images/${postId}.${ext}`, bytes, type };
 }
 
 async function previewLink(value: string): Promise<{ url: string; title: string; domain: string } | null> {

@@ -1870,6 +1870,8 @@ ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_enabled boolean NOT NULL DEF
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS content_warning varchar(80);
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS state_lgd_code integer REFERENCES lgd_states (lgd_code);
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_url varchar(200);
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_bytes bytea;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_type varchar(40);
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS link_url varchar(500);
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS link_title varchar(180);
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS link_domain varchar(120);

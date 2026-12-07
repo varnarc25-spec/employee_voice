@@ -38,7 +38,6 @@ class _FeedScreenState extends State<FeedScreen> {
   String? _category;
   int _tab = 0;
   String? _library;
-  bool _showBrand = true;
   final _pages = PageController();
   final _cache = <String, List<Map<String, dynamic>>>{};
   final _errors = <String, String?>{};
@@ -230,24 +229,10 @@ class _FeedScreenState extends State<FeedScreen> {
         tooltip: "New post",
         child: const Icon(Icons.edit_outlined),
       ),
-      body: NotificationListener<ScrollUpdateNotification>(
-        onNotification: (notice) {
-          if (notice.metrics.axis != Axis.vertical) return false;
-          if (notice.scrollDelta == null) return false;
-          if (notice.scrollDelta! > 6 && _showBrand) setState(() => _showBrand = false);
-          if (notice.scrollDelta! < -6 && !_showBrand) setState(() => _showBrand = true);
-          if (notice.metrics.pixels <= 0 && !_showBrand) setState(() => _showBrand = true);
-          return false;
-        },
-        child: SafeArea(
+      body: SafeArea(
           child: Column(
             children: [
-              AnimatedSize(
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOut,
-                alignment: Alignment.topCenter,
-                child: _showBrand ? FeedAppBar(colors: colors, unread: _unread) : const SizedBox(width: double.infinity),
-              ),
+              FeedAppBar(colors: colors, unread: _unread),
               if (_headerFailed) _headerRetry(colors),
               if (_library != null) _libraryBanner(colors),
               FeedTimelineTabBar(colors: colors, index: _library == null ? _tab : -1, onSelected: _selectTab),
@@ -265,7 +250,6 @@ class _FeedScreenState extends State<FeedScreen> {
             ],
           ),
         ),
-      ),
     );
   }
 
@@ -424,7 +408,13 @@ class _FeedScreenState extends State<FeedScreen> {
                       padding: const EdgeInsets.only(top: 8),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Image.network(_absolute(post["imageUrl"] as String)!, height: 180, width: double.infinity, fit: BoxFit.cover),
+                        child: Image.network(
+                          _absolute(post["imageUrl"] as String)!,
+                          height: 180,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                        ),
                       ),
                     ),
                   if ((post["linkTitle"] as String?)?.isNotEmpty == true)
