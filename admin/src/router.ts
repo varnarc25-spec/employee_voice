@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { signedIn } from "./api";
+import { useSession } from "./stores/session";
 import LoginView from "./views/LoginView.vue";
 import ForgotPasswordView from "./views/ForgotPasswordView.vue";
 import ResetPasswordView from "./views/ResetPasswordView.vue";
@@ -16,8 +17,10 @@ import PrivacyView from "./views/PrivacyView.vue";
 import AuditView from "./views/AuditView.vue";
 import ConsentView from "./views/ConsentView.vue";
 import LocationsView from "./views/LocationsView.vue";
+import DatabaseView from "./views/DatabaseView.vue";
 import MembersView from "./views/MembersView.vue";
 import ElectionReportsView from "./views/ElectionReportsView.vue";
+import AffidavitsView from "./views/AffidavitsView.vue";
 import ElectionReportDetailView from "./views/ElectionReportDetailView.vue";
 import ElectionWorkbookView from "./views/ElectionWorkbookView.vue";
 import ElectionStatesView from "./views/ElectionStatesView.vue";
@@ -45,10 +48,12 @@ const router = createRouter({
       children: [
         { path: "", component: DashboardView },
         { path: "locations", component: LocationsView },
+        { path: "database", component: DatabaseView },
         { path: "schemes", component: SchemeLinksView },
         { path: "logos", component: PortalLogosView },
         { path: "settings", component: AppSettingsView },
         { path: "members", component: MembersView },
+        { path: "affidavits", component: AffidavitsView },
         { path: "elections", component: ElectionReportsView },
         { path: "elections/:id/files/:fileId", component: ElectionWorkbookView },
         { path: "elections/:id", component: ElectionReportDetailView },
@@ -76,9 +81,14 @@ const router = createRouter({
 
 const publicPaths = new Set(["/login", "/forgot-password", "/reset-password", "/auth/callback"]);
 
-router.beforeEach((to) => {
-  if (!publicPaths.has(to.path) && !signedIn()) return "/login";
-  if (to.path === "/login" && signedIn()) return "/";
+router.beforeEach(async (to) => {
+  const session = useSession();
+  if (publicPaths.has(to.path)) {
+    if (to.path === "/login" && signedIn() && (await session.load())) return "/";
+    return true;
+  }
+  if (!signedIn()) return "/login";
+  if (!session.me && !(await session.load())) return "/login";
   return true;
 });
 

@@ -17,12 +17,16 @@ export const useSession = defineStore("session", {
       state.me?.roles.includes("taxOfficer") || state.me?.roles.includes("administrator") || false,
   },
   actions: {
-    async load(): Promise<void> {
+    async load(): Promise<boolean> {
       this.error = "";
       try {
         this.me = await api<AdminMe>("/api/v1/admin/me");
+        return true;
       } catch (error) {
+        this.me = null;
+        clearSession();
         this.error = error instanceof Error ? error.message : "Could not load the session.";
+        return false;
       }
     },
     reset(): void {

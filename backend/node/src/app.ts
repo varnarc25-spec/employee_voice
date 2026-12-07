@@ -2066,6 +2066,106 @@ export function createApp(): express.Express {
     } catch (error) { next(error); }
   });
 
+  admin.get("/affidavits/summary", electionStaff, async (_req, res, next) => {
+    try {
+      const row = await one<{
+        nominations: number;
+        accepted: number;
+        rejected: number;
+        withdrawn: number;
+        elections: number;
+      }>(
+        `SELECT count(*)::int AS nominations,
+                count(*) FILTER (WHERE n.status = 'Accepted')::int AS accepted,
+                count(*) FILTER (WHERE n.status = 'Rejected')::int AS rejected,
+                count(*) FILTER (WHERE n.status = 'Withdrawn')::int AS withdrawn,
+                count(DISTINCT e.id)::int AS elections
+         FROM eci.nominations n
+         JOIN eci.election_segments es ON es.id = n.segment_id
+         JOIN eci.elections e ON e.id = es.election_id`,
+      );
+      res.json(row ?? { nominations: 0, accepted: 0, rejected: 0, withdrawn: 0, elections: 0 });
+    } catch (error) { next(error); }
+  });
+
+  admin.get("/affidavits/filters", electionStaff, async (_req, res, next) => {
+    try {
+      const elections = await query<{ id: number; name: string; year: number }>(
+        "SELECT id, name, year FROM eci.elections ORDER BY year DESC, name",
+      );
+      const states = await query<{ name: string }>("SELECT name FROM eci.states ORDER BY name");
+      res.json({ elections, states: states.map((row) => row.name) });
+    } catch (error) { next(error); }
+  });
+
+  admin.get("/affidavits", electionStaff, async (req, res, next) => {
+    try {
+      const electionId = Number(req.query.electionId);
+      const state = String(req.query.state ?? "").trim() || null;
+      const status = ["Accepted", "Rejected", "Withdrawn"].includes(String(req.query.status))
+        ? String(req.query.status)
+        : null;
+      const rawSearch = String(req.query.q ?? "").trim().slice(0, 120);
+      const search = rawSearch ? `%${rawSearch.replace(/[\\%_]/g, "\\$&")}%` : null;
+      const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 25) || 25));
+      const page = Math.max(1, Number(req.query.page ?? 1) || 1);
+      const filters = [Number.isInteger(electionId) && electionId > 0 ? electionId : null, state, status, search];
+      const where = `($1::int IS NULL OR e.id = $1)
+        AND ($2::text IS NULL OR s.name = $2)
+        AND ($3::text IS NULL OR n.status = $3)
+        AND ($4::text IS NULL OR n.name ILIKE $4)`;
+      const from = `FROM eci.nominations n
+        JOIN eci.election_segments es ON es.id = n.segment_id
+        JOIN eci.elections e ON e.id = es.election_id
+        JOIN eci.parties p ON p.id = n.party_id
+        JOIN eci.constituencies c ON c.id = n.constituency_id
+        JOIN eci.states s ON s.id = c.state_id`;
+      const total = await one<{ n: number }>(`SELECT count(*)::int AS n ${from} WHERE ${where}`, filters);
+      const items = await query<{
+        id: string;
+        name: string;
+        party: string;
+        status: string;
+        state: string;
+        constituency: string;
+        election: string;
+        house: string;
+        poll_kind: string;
+        year: number;
+        photo_url: string | null;
+        profile_url: string;
+      }>(
+        `SELECT n.id::text AS id, n.name, p.name AS party, n.status, s.name AS state, c.name AS constituency,
+                e.name AS election, es.house, es.poll_kind, e.year, n.photo_url, n.profile_url
+         ${from}
+         WHERE ${where}
+         ORDER BY e.year DESC, e.name, s.name, c.name, n.name
+         LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+        filters,
+      );
+      const count = total?.n ?? 0;
+      res.json({
+        items: items.map((row) => ({
+          id: row.id,
+          name: row.name,
+          party: row.party,
+          status: row.status,
+          state: row.state,
+          constituency: row.constituency,
+          election: row.election,
+          house: row.house,
+          pollKind: row.poll_kind,
+          year: row.year,
+          photoUrl: row.photo_url,
+          profileUrl: row.profile_url,
+        })),
+        total: count,
+        page,
+        pageCount: Math.max(1, Math.ceil(count / pageSize)),
+      });
+    } catch (error) { next(error); }
+  });
+
   admin.get("/election-reports", electionStaff, async (req, res, next) => {
     try {
       const section = electionSection(req.query.section);
@@ -2657,6 +2757,66 @@ export function createApp(): express.Express {
 
   attachTaxServices(authed, admin, requireRole);
   app.use("/api/v1", authed);
+  const databaseAdmin = requireRole(["Administrator"], true);
+
+  admin.get("/database/tables", databaseAdmin, async (_req, res, next) => {
+    try {
+      const rows = await query<{ name: string; estimated_rows: string }>(
+        `SELECT c.relname AS name, c.reltuples::bigint::text AS estimated_rows
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind = 'r'
+         ORDER BY c.relname`,
+      );
+      res.json({ items: rows.map((row) => ({ name: row.name, estimatedRows: Number(row.estimated_rows) })) });
+    } catch (error) { next(error); }
+  });
+
+  admin.get("/database/tables/:name", databaseAdmin, async (req, res, next) => {
+    try {
+      const name = String(req.params.name ?? "");
+      if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new ApiError(400, "Invalid table", "Choose a table from the list.", "invalid_table");
+      const exists = await one("SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = $1", [name]);
+      if (!exists) throw new ApiError(404, "Not found", "That table is not in this database.", "not_found");
+      const columns = await query<{ column_name: string; data_type: string }>(
+        `SELECT column_name, data_type
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = $1
+         ORDER BY ordinal_position`,
+        [name],
+      );
+      const limit = Math.min(50, Math.max(1, Number(req.query.limit ?? 50) || 50));
+      const offset = Math.max(0, Number(req.query.offset ?? 0) || 0);
+      const rawQuery = String(req.query.q ?? "").trim().slice(0, 80);
+      const textColumns = columns
+        .filter((column) => /character|text|uuid/i.test(column.data_type))
+        .map((column) => column.column_name);
+      const params: unknown[] = [];
+      let where = "";
+      if (rawQuery && textColumns.length) {
+        params.push(`%${rawQuery.replace(/[\\%_]/g, "\\$&")}%`);
+        where = ` WHERE ${textColumns.map((column) => `"${column}"::text ILIKE $1 ESCAPE '\\'`).join(" OR ")}`;
+      }
+      params.push(limit, offset);
+      const rows = await query<Record<string, unknown>>(
+        `SELECT * FROM "${name}"${where} LIMIT $${params.length - 1} OFFSET $${params.length}`,
+        params,
+      );
+      const items = rows.map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => {
+        if (value instanceof Date) return [key, value.toISOString()];
+        if (typeof value === "string" && value.length > 240) return [key, `${value.slice(0, 240)}…`];
+        return [key, value];
+      })));
+      res.json({
+        name,
+        columns: columns.map((column) => ({ name: column.column_name, type: column.data_type })),
+        limit,
+        offset,
+        items,
+      });
+    } catch (error) { next(error); }
+  });
+
   app.use("/api/v1/admin", admin);
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (error instanceof ApiError) return problem(error, res);

@@ -54,6 +54,7 @@ const groups = computed<NavGroup[]>(() => {
       items: [
         { to: "/members", label: "Members", show: session.isReviewer },
         { to: "/locations", label: "Locations", show: true },
+        { to: "/database", label: "Database", show: session.isAdmin },
         { to: "/schemes", label: "State schemes", show: true },
         { to: "/logos", label: "Portal logos", show: session.isAdmin },
         { to: "/settings", label: "App settings", show: session.isAdmin },
@@ -73,6 +74,7 @@ const groups = computed<NavGroup[]>(() => {
       id: "elections",
       label: "Elections",
       items: [
+        { to: "/affidavits", label: "Candidate affidavits", show: true },
         { to: "/elections", label: "Statistical reports", show: true },
         { to: "/election-states", label: "States", show: true },
       ],
@@ -112,7 +114,7 @@ const groups = computed<NavGroup[]>(() => {
     .filter((group) => group.items.length > 0);
 });
 
-const displayName = computed(() => session.me?.displayName || "Admin");
+const displayName = computed(() => session.me?.displayName ?? "");
 const initials = computed(() => {
   const letters = displayName.value
     .split(/\s+/)
