@@ -297,7 +297,8 @@ export function createApp(): express.Express {
   app.use(express.json({ limit: "3mb" }));
   app.use((req, res, next) => {
     const origin = req.header("origin");
-    if (origin && config.corsOrigins.includes(origin)) {
+    const localDevOrigin = origin != null && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+    if (origin && (config.corsOrigins.includes(origin) || localDevOrigin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");

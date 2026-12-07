@@ -1,3 +1,4 @@
+import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:go_router/go_router.dart";
@@ -256,12 +257,20 @@ class _SignInScreenState extends State<SignInScreen> {
       var serverClientId = branding.googleServerClientId;
       if (serverClientId.isEmpty) {
         try {
-          final body = await state.client.get("/api/v1/app-settings");
+          final body = await branding.readSettings();
           serverClientId = body["googleServerClientId"] as String? ?? "";
           if (!mounted) return;
           branding.googleServerClientId = serverClientId;
-        } on ApiException {
-          if (mounted) setState(() => _message = "The server did not return sign-in settings. Try again in a moment.");
+          branding.iconUrl = body["iconUrl"] as String?;
+          branding.logoUrl = body["logoUrl"] as String?;
+          branding.cacheKey = DateTime.now().millisecondsSinceEpoch.toString();
+          branding.notifyListeners();
+        } catch (error) {
+          if (mounted) {
+            setState(() => _message = error is ApiException && error.status >= 400
+                ? error.message
+                : "Could not reach the server. Check the connection and try again.");
+          }
           return;
         }
       }
@@ -269,7 +278,11 @@ class _SignInScreenState extends State<SignInScreen> {
         if (mounted) setState(() => _message = "Google sign-in is not set up. An administrator must add a Google web client id in App settings.");
         return;
       }
-      final account = await GoogleSignIn(scopes: const ["email", "profile"], serverClientId: serverClientId).signIn();
+      final account = await GoogleSignIn(
+        clientId: kIsWeb ? serverClientId : null,
+        serverClientId: serverClientId,
+        scopes: const ["email", "profile"],
+      ).signIn();
       if (account == null) return;
       final idToken = (await account.authentication).idToken;
       if (idToken == null || idToken.isEmpty) {
@@ -281,7 +294,7 @@ class _SignInScreenState extends State<SignInScreen> {
       final cancelled = (error.code).toLowerCase().contains("cancel") || (error.message ?? "").toLowerCase().contains("cancel");
       if (mounted && !cancelled) setState(() => _message = "Sign-in did not finish. Try again.");
     } catch (error) {
-      if (mounted) setState(() => _message = error.toString());
+      if (mounted) setState(() => _message = error is ApiException ? error.message : "Sign-in did not finish. Try again.");
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -320,11 +333,15 @@ class _SignInScreenState extends State<SignInScreen> {
                         style: FilledButton.styleFrom(
                           backgroundColor: _cta,
                           foregroundColor: Colors.white,
+                          disabledBackgroundColor: _cta,
+                          disabledForegroundColor: Colors.white,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           textStyle: _poppins(size: 16, weight: FontWeight.w600, color: Colors.white),
                         ),
                         onPressed: _busy ? null : () => _gmail(state),
-                        child: const Text("Continue with Gmail"),
+                        child: _busy
+                            ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                            : const Text("Continue with Gmail"),
                       ),
                     ),
                     const SizedBox(height: 16),
